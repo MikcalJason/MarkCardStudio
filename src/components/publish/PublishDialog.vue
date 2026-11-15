@@ -8,6 +8,12 @@ import PublishChecklist from "./PublishChecklist.vue";
 import { TAG_SUGGESTIONS, countCodePoints } from "../../config/publishChannels.js";
 import { draftProbeVerdict, writeChannelPermissions } from "../../storage/channelPermissions.js";
 import { openExternalUrl } from "../../utils/externalUrl.js";
+import {
+  loadBitBrowserConfig,
+  listBitBrowserWindows,
+  openInBitBrowserWindow,
+  saveBitBrowserConfig,
+} from "../../utils/bitBrowser.js";
 import { bridgeMinutesLeft, withBridgeHash } from "../../utils/publishBridge.js";
 
 const props = defineProps({
@@ -47,6 +53,17 @@ const draftResult = ref(null);
 let unlistenDraft = null;
 const errorMessage = ref("");
 const abortController = ref(null);
+
+// 比特浏览器多窗口：配置只存本地（端口/密钥是本机工具凭据，不是平台密钥），
+// 列窗口与开窗都走 Rust 命令，WebView 不直接访问本地 API。
+const bitConfig = ref(loadBitBrowserConfig());
+const bitWindows = ref([]);
+const bitLoading = ref(false);
+const bitListError = ref("");
+const bitOpenError = ref("");
+const bitSettingsOpen = ref(false);
+const bitPortDraft = ref(String(bitConfig.value.port || ""));
+const bitKeyDraft = ref(bitConfig.value.apiKey || "");
 
 const plan = computed(() => props.publish.plan.value);
 const channel = computed(() => props.publish.channel.value);
@@ -208,6 +225,7 @@ watch(
     // Resolve the managed bundle folder up front so the publish step can show
     // where the files will land before the user commits to generating.
     if (isTauri) props.bundle.ensureBundleRoot?.().catch(() => {});
+    if (isTauri && bitConfig.value.enabled) refreshBitWindows();
   },
 );
 
@@ -356,9 +374,60 @@ async function openCreatorPlatform() {
     }
   }
   const target = bridgeUrl ? withBridgeHash(url, bridgeUrl) : url;
+  // 比特浏览器窗口优先：多账号场景下创作平台开在指定窗口里，扩展在窗口内
+  // 自动填充。失败时不悄悄退回默认浏览器——开错环境比不打开发布更糟。
+  if (channel.value.mode === "assist" && bitConfig.value.enabled && bitConfig.value.windowId) {
+    bitOpenError.value = "";
+    try {
+      await openInBitBrowserWindow(bitConfig.value, target);
+      return;
+    } catch (error) {
+      bitOpenError.value = error?.message || String(error);
+      return;
+    }
+  }
   // The Xiaohongshu studio only works with the fill extension, which is Chrome
   // only, so those channels ask the shell for Chrome first.
   await openExternalUrl(target, { preferChrome: Boolean(channel.value.openInChrome) });
+}
+
+async function refreshBitWindows() {
+  if (!isTauri) return;
+  bitLoading.value = true;
+  bitListError.value = "";
+  try {
+    bitWindows.value = await listBitBrowserWindows(bitConfig.value.port, bitConfig.value.apiKey);
+    // 之前选中的窗口可能已被删除；还在就保持选择。
+    if (bitConfig.value.windowId && !bitWindows.value.some((win) => win.id === bitConfig.value.windowId)) {
+      persistBitConfig({ windowId: "", windowName: "" });
+    }
+  } catch (error) {
+    bitWindows.value = [];
+    bitListError.value = error?.message || String(error);
+  } finally {
+    bitLoading.value = false;
+  }
+}
+
+function persistBitConfig(patch) {
+  bitConfig.value = saveBitBrowserConfig(patch);
+}
+
+function toggleBitEnabled(event) {
+  persistBitConfig({ enabled: event.target.checked });
+  if (event.target.checked) refreshBitWindows();
+}
+
+function selectBitWindow(id) {
+  const win = bitWindows.value.find((item) => item.id === id);
+  persistBitConfig({ windowId: id, windowName: win?.name || "" });
+}
+
+function saveBitSettings() {
+  const port = Number.parseInt(bitPortDraft.value, 10) || bitConfig.value.port;
+  persistBitConfig({ port, apiKey: bitKeyDraft.value.trim(), enabled: true });
+  bitSettingsOpen.value = false;
+  refreshBitWindows();
 }
 
 /**
@@ -963,6 +1032,92 @@ onBeforeUnmount(() => {
               >
                 {{ t("publishFlow.bridge.oneClickHint") }}
               </p>
+
+              <!-- 比特浏览器多窗口：多账号时把创作平台开进指定窗口 -->
+              <div
+                v-if="channel.mode === 'assist'"
+                class="mx-auto mt-3 max-w-md rounded-xl border border-slate-200/90 bg-white/60 p-3 text-left dark:border-slate-700/80 dark:bg-slate-800/40"
+              >
+                <label class="flex cursor-pointer items-center gap-2 text-[12px] font-semibold text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    class="h-3.5 w-3.5 accent-blue-600"
+                    :checked="bitConfig.enabled"
+                    @change="toggleBitEnabled"
+                  />
+                  {{ t("publishFlow.bitBrowser.enable") }}
+                </label>
+                <template v-if="bitConfig.enabled">
+                  <div class="mt-2 flex items-center gap-1.5">
+                    <select
+                      class="h-7 min-w-0 flex-1 rounded-md border border-slate-200/90 bg-white px-2 text-[11px] font-medium text-slate-600 outline-none transition focus:border-blue-400 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      :value="bitConfig.windowId"
+                      :disabled="bitLoading || !bitWindows.length"
+                      @change="selectBitWindow($event.target.value)"
+                    >
+                      <option value="" disabled>
+                        {{ bitWindows.length ? t("publishFlow.bitBrowser.selectWindow") : t("publishFlow.bitBrowser.noWindows") }}
+                      </option>
+                      <option v-for="win in bitWindows" :key="win.id" :value="win.id">
+                        {{ win.name }}
+                      </option>
+                    </select>
+                    <button
+                      type="button"
+                      class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200/90 text-slate-500 transition hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300"
+                      :title="t('publishFlow.bitBrowser.refresh')"
+                      @click="refreshBitWindows"
+                    >
+                      <AppIcon name="refresh" :size="13" :class="{ 'animate-spin': bitLoading }" />
+                    </button>
+                    <button
+                      type="button"
+                      class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200/90 text-slate-500 transition hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300"
+                      :title="t('publishFlow.bitBrowser.settings')"
+                      @click="bitSettingsOpen = !bitSettingsOpen"
+                    >
+                      <AppIcon name="settings" :size="13" />
+                    </button>
+                  </div>
+                  <div v-if="bitSettingsOpen" class="mt-2 space-y-2">
+                    <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      {{ t("publishFlow.bitBrowser.port") }}
+                      <input
+                        v-model="bitPortDraft"
+                        type="number"
+                        min="1"
+                        max="65535"
+                        class="mt-1 h-7 w-full rounded-md border border-slate-200/90 bg-white px-2 text-[11px] text-slate-600 outline-none transition focus:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      />
+                    </label>
+                    <label class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      {{ t("publishFlow.bitBrowser.apiKey") }}
+                      <input
+                        v-model="bitKeyDraft"
+                        type="password"
+                        autocomplete="off"
+                        class="mt-1 h-7 w-full rounded-md border border-slate-200/90 bg-white px-2 text-[11px] text-slate-600 outline-none transition focus:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="h-7 rounded-md bg-blue-600 px-3 text-[11px] font-bold text-white transition hover:bg-blue-700"
+                      @click="saveBitSettings"
+                    >
+                      {{ t("publishFlow.bitBrowser.save") }}
+                    </button>
+                  </div>
+                  <p v-if="bitListError" class="mt-2 text-[11px] leading-4 text-rose-600 dark:text-rose-300">
+                    {{ t("publishFlow.bitBrowser.listFailed", { error: bitListError }) }}
+                  </p>
+                  <p v-if="bitOpenError" class="mt-2 text-[11px] leading-4 text-rose-600 dark:text-rose-300">
+                    {{ t("publishFlow.bitBrowser.openFailed", { error: bitOpenError }) }}
+                  </p>
+                  <p v-else-if="bitConfig.windowId && !bitListError" class="mt-2 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
+                    {{ t("publishFlow.bitBrowser.hint") }}
+                  </p>
+                </template>
+              </div>
               <p v-if="!preflight.ready" class="mt-2 text-[12px] font-semibold text-rose-600 dark:text-rose-300">
                 {{ t("publishFlow.blockedHint") }}
               </p>
@@ -1112,6 +1267,9 @@ onBeforeUnmount(() => {
                  stale or missing check silently removed the push action. -->
             <p v-if="errorMessage" class="rounded-lg bg-rose-50 px-3 py-2 text-[12px] leading-5 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
               {{ errorMessage }}
+            </p>
+            <p v-if="bitOpenError" class="rounded-lg bg-rose-50 px-3 py-2 text-[12px] leading-5 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+              {{ t("publishFlow.bitBrowser.openFailed", { error: bitOpenError }) }}
             </p>
           </section>
         </div>

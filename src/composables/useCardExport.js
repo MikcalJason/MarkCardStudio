@@ -470,7 +470,7 @@ function scenePageCanvas(page, width, height) {
   // has to be sized from the same resolved quad — the shipped template quad would
   // put the page on a different scale than the blob it is painted onto.
   const quad = resolveSceneQuad(sceneId, page?.gallery?.imageId) || scene?.quad;
-  return scenePageSize(width, height, quad, width);
+  return scenePageSize(width, height, quad, width, scene?.fit);
 }
 
 export async function renderPageToImage(page, options = {}) {

@@ -75,11 +75,11 @@ export function useGalleryScene({ workRef, platformRef, activeImageRef = null })
     const platformWidth = Number(platformRef.value?.width) || 1080;
     return { width: platformWidth, height: Number(platformRef.value?.height) || 1440 };
   });
-  const sizeForQuad = (quad) => {
+  const sizeForQuad = (quad, fit = null) => {
     const platform = platformSize.value;
-    return scenePageSize(platform.width, platform.height, quad, platform.width);
+    return scenePageSize(platform.width, platform.height, quad, platform.width, fit);
   };
-  const size = computed(() => sizeForQuad(template.value?.quad));
+  const size = computed(() => sizeForQuad(template.value?.quad, template.value?.fit));
   // The tail of a data URL changes with the asset bytes while keeping this
   // watcher cheap; asset ids are content-addressed, so the id alone is usually
   // enough and the tail only catches re-hydration.
@@ -306,7 +306,7 @@ export function useGalleryScene({ workRef, platformRef, activeImageRef = null })
       for (const image of ordered) {
         if (token !== runToken) return;
         const quad = quadFor(image);
-        const canvasSize = sizeForQuad(quad);
+        const canvasSize = sizeForQuad(quad, scene.fit);
         // Two entries can share one asset (the same picture twice) while needing
         // different corners, so the calibration is part of the cache key.
         const key = `${signature}|${image.assetId}|${JSON.stringify(quad)}`;

@@ -173,7 +173,7 @@ function quadForTemplate(template) {
 function frameFor(template) {
   const width = Number(props.renderOptions?.width) || 1080;
   const height = Number(props.renderOptions?.height) || 1440;
-  return scenePageSize(width, height, quadForTemplate(template), width);
+  return scenePageSize(width, height, quadForTemplate(template), width, template?.fit);
 }
 
 async function renderCardImage() {

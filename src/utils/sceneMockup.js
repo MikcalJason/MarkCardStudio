@@ -657,6 +657,72 @@ function warpCardIntoQuad(context, cardSource, destinationQuad, cornerRadius) {
   return { canvas: buffer, x: minX, y: minY };
 }
 
+// Minifying the card into a small quad is an exact area average — the correct
+// anti-aliasing, but it flattens stroke contrast faster than it shrinks the
+// type, and at feed-thumbnail scale the text reads as grey mush. A mild unsharp
+// mask on the warped layer alone (the photo is never touched) restores edge
+// contrast without visible ringing. The interior takes a straight 3×3 pass;
+// pixels near the rounded corners use premultiplied taps so a transparent
+// neighbour cannot pull black in along the mask edge.
+const CARD_SHARPEN_AMOUNT = 0.4;
+
+function sharpenWarpedCard(canvas, amount = CARD_SHARPEN_AMOUNT) {
+  const width = canvas.width;
+  const height = canvas.height;
+  if (width < 3 || height < 3) return;
+  const context = canvas.getContext("2d");
+  const image = context.getImageData(0, 0, width, height);
+  const src = image.data;
+  const out = new Uint8ClampedArray(src);
+  const stride = width * 4;
+
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * stride;
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = row + x * 4;
+      const c0 = i - stride - 4;
+      const c1 = i - stride;
+      const c2 = i - stride + 4;
+      const c3 = i - 4;
+      const c4 = i;
+      const c5 = i + 4;
+      const c6 = i + stride - 4;
+      const c7 = i + stride;
+      const c8 = i + stride + 4;
+      const opaque =
+        src[c0 + 3] === 255 && src[c1 + 3] === 255 && src[c2 + 3] === 255 &&
+        src[c3 + 3] === 255 && src[c4 + 3] === 255 && src[c5 + 3] === 255 &&
+        src[c6 + 3] === 255 && src[c7 + 3] === 255 && src[c8 + 3] === 255;
+      for (let channel = 0; channel < 3; channel += 1) {
+        let center;
+        let average;
+        if (opaque) {
+          center = src[c4 + channel];
+          average =
+            (src[c0 + channel] + src[c1 + channel] + src[c2 + channel] +
+              src[c3 + channel] + center + src[c5 + channel] +
+              src[c6 + channel] + src[c7 + channel] + src[c8 + channel]) / 9;
+          out[c4 + channel] = center + amount * (center - average);
+        } else {
+          const premultiplied = (tap) => src[tap + channel] * (src[tap + 3] / 255);
+          center = premultiplied(c4);
+          average =
+            (premultiplied(c0) + premultiplied(c1) + premultiplied(c2) +
+              premultiplied(c3) + center + premultiplied(c5) +
+              premultiplied(c6) + premultiplied(c7) + premultiplied(c8)) / 9;
+          const alpha = src[c4 + 3];
+          out[c4 + channel] = alpha
+            ? (center + amount * (center - average)) * 255 / alpha
+            : 0;
+        }
+      }
+    }
+  }
+
+  image.data.set(out);
+  context.putImageData(image, 0, 0);
+}
+
 // The photo already contains the screen and its bezel; only the display is
 // replaced. Tint, glare, and dim are clipped to the card's own alpha so they
 // never tint the bezel exposed by the rounded corners.
@@ -760,6 +826,9 @@ export function composeSceneMockup({
   );
   const layer = warpCardIntoQuad(context, cardSurface, destinationQuad, cornerRadius);
   if (!layer) return canvas;
+  // A live drag keeps the cheap bilinear path and skips the sharpen pass; every
+  // committed composite (export, gallery, preview tiles) pays it once.
+  if (!fast) sharpenWarpedCard(layer.canvas);
   const localQuad = destinationQuad.map(([x, y]) => [x - layer.x, y - layer.y]);
   applyScreenLighting(layer.canvas, localQuad, lighting);
   context.drawImage(layer.canvas, layer.x, layer.y);

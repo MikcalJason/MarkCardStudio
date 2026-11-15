@@ -1,4 +1,5 @@
 mod assets;
+mod bitbrowser;
 mod channels;
 mod files;
 mod publish;
@@ -89,6 +90,8 @@ pub fn run() {
             files::save_export_file,
             files::open_export_folder,
             files::open_external_url,
+            bitbrowser::bitbrowser_list_windows,
+            bitbrowser::bitbrowser_open_creator_page,
             publish::bundle::get_publish_bundle_root,
             publish::bundle::begin_publish_bundle,
             publish::bundle::append_publish_bundle_file,

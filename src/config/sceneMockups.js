@@ -25,25 +25,41 @@ export const SCENE_MOCKUP_OUTPUT = { width: 1536, height: 2048 };
 // frame. Rendering that page at the platform canvas minifies the card and its
 // type turns to mush, so the page canvas is derived from the quad instead: the
 // frame is made wide enough for the card to keep its own pixel width, clamped
-// so one scene can never ask for an absurd canvas. Export, scan-to-preview, and
-// the gallery composite all read this helper, so they cannot drift apart.
+// so one scene can never ask for an absurd canvas. For `contain` surfaces the
+// card is height-limited whenever the quad is wider than the card's own 3:4
+// (laptops, landscape pads), so the quad's width overstates the card's share —
+// on a 3:4 frame the card's true width fraction is the smaller of the quad's
+// width and height fractions. Export, scan-to-preview, and the gallery
+// composite all read this helper, so they cannot drift apart.
 export const SCENE_PAGE_MIN_LONG_SIDE = 2048;
 export const SCENE_PAGE_MAX_LONG_SIDE = 2880;
 
-function quadWidthFraction(quad) {
+function quadSpanFraction(quad, fromKeys, toKeys) {
   if (!quad?.tl || !quad?.tr || !quad?.bl || !quad?.br) return 0;
   const span = (from, to) => Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const width = (span(quad.tl, quad.tr) + span(quad.bl, quad.br)) / 2;
-  // A quad narrower than this is a calibration accident, not a surface.
-  return width < 0.08 ? 0 : Math.min(1, width);
+  const value = (span(quad[fromKeys[0]], quad[toKeys[0]]) + span(quad[fromKeys[1]], quad[toKeys[1]])) / 2;
+  // A span narrower than this is a calibration accident, not a surface.
+  return value < 0.08 ? 0 : Math.min(1, value);
 }
 
-export function scenePageSize(width, height, quad = null, cardWidth = 0) {
+function quadWidthFraction(quad) {
+  return quadSpanFraction(quad, ["tl", "bl"], ["tr", "br"]);
+}
+
+function quadHeightFraction(quad) {
+  return quadSpanFraction(quad, ["tl", "tr"], ["bl", "br"]);
+}
+
+export function scenePageSize(width, height, quad = null, cardWidth = 0, fit = null) {
   const platformWidth = Number(width) || 1080;
   const platformHeight = Number(height) || 1440;
   const platformLong = Math.max(platformWidth, platformHeight);
   const card = Number(cardWidth) || platformWidth;
-  const fraction = quadWidthFraction(quad);
+  let fraction = quadWidthFraction(quad);
+  if (fit === "contain") {
+    const heightFraction = quadHeightFraction(quad);
+    if (heightFraction && heightFraction < fraction) fraction = heightFraction;
+  }
 
   // Quad x is normalized to the photo, and a 3:4 photo fills a 3:4 frame, so the
   // card's share of the frame is the quad's own width fraction.
@@ -65,7 +81,6 @@ export function scenePageSize(width, height, quad = null, cardWidth = 0) {
 }
 
 export const SCENE_CATEGORIES = [
-  { id: "home", labelKey: "sceneMockup.categories.home" },
   { id: "study", labelKey: "sceneMockup.categories.study" },
   { id: "lifestyle", labelKey: "sceneMockup.categories.lifestyle" },
   { id: "travel", labelKey: "sceneMockup.categories.travel" },
@@ -91,50 +106,6 @@ export const SCENE_MOCKUP_TEMPLATES = [
     },
     cornerRadius: 0.002,
     lighting: null,
-  },
-  {
-    id: "tablet-stand",
-    category: "study",
-    surface: "screen",
-    fit: "contain",
-    labelKey: "sceneMockup.templates.tabletStand",
-    image: "/mockups/tablet-stand.jpg",
-    quad: {
-      tl: [0.3047, 0.2135],
-      tr: [0.6849, 0.2277],
-      br: [0.6146, 0.6978],
-      bl: [0.2318, 0.6790],
-    },
-    cornerRadius: 0.018,
-    lighting: {
-      glare: 0.04,
-      tint: { color: "255, 248, 235", opacity: 0.05 },
-      dim: 0.01,
-    },
-  },
-  {
-    id: "desk",
-    category: "study",
-    surface: "screen",
-    // A 16:10 pad panel, not the card's 3:4: `fill` would condense the type by
-    // ~17%, so the card keeps its proportions and the margin continues its own
-    // top and bottom rows across the rest of the screen.
-    fit: "contain",
-    labelKey: "sceneMockup.templates.desk",
-    image: "/mockups/desk.jpg",
-    imageVersion: 1,
-    quad: {
-      tl: [0.2879, 0.3879],
-      tr: [0.6213, 0.3748],
-      br: [0.7254, 0.7686],
-      bl: [0.3815, 0.7995],
-    },
-    cornerRadius: 0.04,
-    lighting: {
-      glare: 0.05,
-      tint: { color: "255, 240, 220", opacity: 0.07 },
-      dim: 0.01,
-    },
   },
   {
     id: "library",
@@ -176,33 +147,6 @@ export const SCENE_MOCKUP_TEMPLATES = [
       glare: 0.07,
       tint: { color: "236, 244, 255", opacity: 0.05 },
       dim: 0,
-    },
-  },
-
-  // Home
-  {
-    id: "bedroom",
-    category: "home",
-    surface: "screen",
-    // The plate in this photo is a phone screen: 442 x 1004 px, an aspect of
-    // 0.44 against the card's 0.75. `fill` would squash the type sideways and
-    // `cover` would cut ~40% of the card's width, so the card keeps its own
-    // proportions and the margin continues its top and bottom rows.
-    fit: "contain",
-    labelKey: "sceneMockup.templates.bedroom",
-    image: "/mockups/bedroom.jpg",
-    imageVersion: 2,
-    quad: {
-      tl: [0.3583, 0.2662],
-      tr: [0.6458, 0.2662],
-      br: [0.6458, 0.7760],
-      bl: [0.3583, 0.7760],
-    },
-    cornerRadius: 0.012,
-    lighting: {
-      glare: 0.05,
-      tint: { color: "255, 236, 210", opacity: 0.08 },
-      dim: 0.01,
     },
   },
 
@@ -358,72 +302,6 @@ export const SCENE_MOCKUP_TEMPLATES = [
       dim: 0,
     },
   },
-  {
-    id: "workspace",
-    category: "study",
-    surface: "screen",
-    fit: "contain",
-    labelKey: "sceneMockup.templates.workspace",
-    image: "/mockups/workspace.jpg",
-    imageVersion: 1,
-    quad: {
-      tl: [0.262, 0.430],
-      tr: [0.748, 0.418],
-      br: [0.760, 0.700],
-      bl: [0.250, 0.712],
-    },
-    cornerRadius: 0.035,
-    lighting: {
-      glare: 0.05,
-      tint: { color: "255, 240, 220", opacity: 0.06 },
-      dim: 0.01,
-    },
-  },
-  {
-    id: "laptop",
-    category: "study",
-    surface: "laptop",
-    fit: "contain",
-    labelKey: "sceneMockup.templates.laptop",
-    image: "/mockups/laptop.jpg",
-    imageVersion: 1,
-    quad: {
-      tl: [0.155, 0.325],
-      tr: [0.855, 0.320],
-      br: [0.860, 0.675],
-      bl: [0.150, 0.680],
-    },
-    cornerRadius: 0.012,
-    lighting: {
-      glare: 0.05,
-      tint: { color: "255, 236, 210", opacity: 0.07 },
-      dim: 0.01,
-    },
-  },
-
-  // Lifestyle with a person seated behind the device; hands stay off the screen.
-  {
-    id: "cafe-person",
-    category: "lifestyle",
-    surface: "screen",
-    fit: "contain",
-    labelKey: "sceneMockup.templates.cafePerson",
-    image: "/mockups/cafe-person.jpg",
-    imageVersion: 1,
-    quad: {
-      tl: [0.248, 0.300],
-      tr: [0.730, 0.300],
-      br: [0.735, 0.772],
-      bl: [0.243, 0.772],
-    },
-    cornerRadius: 0.04,
-    lighting: {
-      glare: 0.06,
-      tint: { color: "255, 224, 190", opacity: 0.08 },
-      dim: 0.02,
-    },
-  },
-
   // Travel: portrait tablet on a beach blanket, sea and sky behind.
   {
     id: "beach",

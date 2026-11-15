@@ -819,7 +819,7 @@ fn stored_custom_font_path(fonts_dir: &Path, font: &CustomFont) -> PathBuf {
     fonts_dir.join(format!("{}.{}", font.id, extension))
 }
 
-fn validate_external_url(raw: &str) -> Result<String, String> {
+pub(crate) fn validate_external_url(raw: &str) -> Result<String, String> {
     let url = raw.trim();
     if url.is_empty() {
         return Err("External URL is empty".to_string());
