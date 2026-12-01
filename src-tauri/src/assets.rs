@@ -13,6 +13,14 @@ use tauri_plugin_dialog::DialogExt;
 const INDEX_SCHEMA_VERSION: u32 = 1;
 const MAX_ASSET_BYTES: usize = 50 * 1024 * 1024;
 const MAX_THUMB_BYTES: usize = 4 * 1024 * 1024;
+const THUMB_MAX_EDGE: u32 = 320;
+const THUMB_JPEG_QUALITY: u8 = 80;
+// Decoding costs far more memory than the file size suggests, so thumbnails
+// are only generated for files small enough to stay bounded per worker. With 6
+// scan workers the worst-case decode budget stays near 600 MB, and anything
+// bigger simply skips its thumbnail instead of risking the whole process.
+const THUMB_DECODE_MAX_BYTES: u64 = 16 * 1024 * 1024;
+const THUMB_DECODE_MAX_ALLOC: u64 = 96 * 1024 * 1024;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +54,9 @@ pub struct ScannedImage {
     file_name: String,
     media_type: String,
     bytes: u64,
+    // Paired with `bytes` as the rescan fingerprint: an unchanged file can
+    // reuse its stored asset without reading, hashing, or decoding it again.
+    modified_ms: u64,
 }
 
 #[derive(Serialize)]
@@ -57,6 +68,19 @@ pub struct ScannedFolder {
     truncated: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedScannedAsset {
+    asset_id: String,
+    path: String,
+    thumb_path: String,
+    file_name: String,
+    media_type: String,
+    bytes: usize,
+    width: u32,
+    height: u32,
+}
+
 #[tauri::command]
 pub async fn pick_asset_files(app: AppHandle) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -65,7 +89,10 @@ pub async fn pick_asset_files(app: AppHandle) -> Result<Vec<String>, String> {
             .file()
             .add_filter(
                 "Images",
-                &["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "svg"],
+                &[
+                    "png", "apng", "jpg", "jpeg", "jfif", "webp", "gif", "avif", "bmp",
+                    "svg", "tif", "tiff", "heic", "heif",
+                ],
             )
             .blocking_pick_files();
 
@@ -184,6 +211,131 @@ pub async fn store_asset_file(
     })
     .await
     .map_err(|err| format!("Task execution failed: {err}"))?
+}
+
+/// Imports one file found by `scan_image_folder` entirely on the native side:
+/// read, hash, store, and thumbnail never cross the IPC boundary, so scanning
+/// thousands of images no longer streams tens of megabytes of base64 per file
+/// through the webview (which is what made long scans slow and memory-hungry).
+#[tauri::command]
+pub async fn import_scanned_asset(
+    app: AppHandle,
+    path: String,
+) -> Result<ImportedScannedAsset, String> {
+    tauri::async_runtime::spawn_blocking(move || import_scanned_image(&app, &path))
+        .await
+        .map_err(|err| format!("Task execution failed: {err}"))?
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
+
+// Reads the header only, so a huge file still reports its size without paying
+// for a full pixel decode.
+fn image_dimensions(bytes: &[u8]) -> (u32, u32) {
+    let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
+    else {
+        return (0, 0);
+    };
+    reader.into_dimensions().unwrap_or((0, 0))
+}
+
+// Returns no thumbnail for formats the decoder does not know (HEIC/AVIF/SVG);
+// the grid then falls back to the stored original for those few files.
+fn encode_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    use image::ImageDecoder as _;
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(THUMB_DECODE_MAX_ALLOC);
+    let mut reader = reader;
+    reader.limits(limits);
+    // The webview used to bake EXIF rotation into its canvas thumbnail; decoding
+    // natively means applying the orientation here or phone photos come out
+    // sideways.
+    let mut decoder = reader.into_decoder().ok()?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut decoded = image::DynamicImage::from_decoder(decoder).ok()?;
+    decoded.apply_orientation(orientation);
+    let thumbnail = decoded.thumbnail(THUMB_MAX_EDGE, THUMB_MAX_EDGE);
+    let mut buffer = Vec::new();
+    let mut encoder =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buffer, THUMB_JPEG_QUALITY);
+    encoder.encode_image(&thumbnail.to_rgb8()).ok()?;
+    Some(buffer)
+}
+
+fn import_scanned_image(
+    app: &AppHandle,
+    source_path: &str,
+) -> Result<ImportedScannedAsset, String> {
+    let library_dir = asset_library_dir(app)?;
+    let source = Path::new(source_path.trim());
+    if !source.is_file() {
+        return Err(format!("Image file was not found: {}", source.display()));
+    }
+    let media_type = media_type_for_path(source)?;
+    let file_name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("image")
+        .to_string();
+    let metadata = fs::metadata(source)
+        .map_err(|err| format!("Failed to read image metadata {}: {err}", source.display()))?;
+    if metadata.len() == 0 || metadata.len() > SCAN_MAX_FILE_BYTES {
+        return Err(format!(
+            "Images must be between 1 byte and 50 MB: {}",
+            source.display()
+        ));
+    }
+
+    let bytes = fs::read(source)
+        .map_err(|err| format!("Failed to read image file {}: {err}", source.display()))?;
+    let hash = sha256_hex(&bytes);
+    let asset_id = format!("sha256:{hash}");
+    let extension = extension_for_media_type(media_type, &file_name)?;
+    let relative_path = format!("assets/{}/{}/{}.{}", &hash[0..2], &hash[2..4], hash, extension);
+    let absolute_path = safe_library_join(&library_dir, &relative_path)?;
+    // Content-addressed: the same bytes scanned twice are already on disk.
+    if !absolute_path.exists() {
+        write_atomic(&absolute_path, &bytes)?;
+    }
+
+    let (width, height) = image_dimensions(&bytes);
+    let mut thumb_path = String::new();
+    if bytes.len() as u64 <= THUMB_DECODE_MAX_BYTES {
+        if let Some(thumb_bytes) = encode_thumbnail(&bytes) {
+            if !thumb_bytes.is_empty() && thumb_bytes.len() <= MAX_THUMB_BYTES {
+                let relative_thumb_path =
+                    format!("thumbs/{}/{}/{}.jpg", &hash[0..2], &hash[2..4], hash);
+                let absolute_thumb_path = safe_library_join(&library_dir, &relative_thumb_path)?;
+                write_atomic(&absolute_thumb_path, &thumb_bytes)?;
+                thumb_path = relative_thumb_path;
+            }
+        }
+    }
+
+    Ok(ImportedScannedAsset {
+        asset_id,
+        path: relative_path,
+        thumb_path,
+        file_name,
+        media_type: media_type.to_string(),
+        bytes: bytes.len(),
+        width,
+        height,
+    })
 }
 
 #[tauri::command]
@@ -407,6 +559,9 @@ fn extension_for_media_type(media_type: &str, file_name: &str) -> Result<&'stati
         "image/avif" => Ok("avif"),
         "image/bmp" => Ok("bmp"),
         "image/svg+xml" => Ok("svg"),
+        "image/tiff" => Ok("tiff"),
+        "image/heic" => Ok("heic"),
+        "image/heif" => Ok("heif"),
         _ => {
             let extension = Path::new(file_name)
                 .extension()
@@ -421,6 +576,9 @@ fn extension_for_media_type(media_type: &str, file_name: &str) -> Result<&'stati
                 "avif" => Ok("avif"),
                 "bmp" => Ok("bmp"),
                 "svg" => Ok("svg"),
+                "tif" | "tiff" => Ok("tiff"),
+                "heic" => Ok("heic"),
+                "heif" => Ok("heif"),
                 _ => Err("Unsupported image type".to_string()),
             }
         }
@@ -442,13 +600,16 @@ fn media_type_for_path(path: &Path) -> Result<&'static str, String> {
         .map(|value| value.to_ascii_lowercase())
         .unwrap_or_default();
     match extension.as_str() {
-        "png" => Ok("image/png"),
-        "jpg" | "jpeg" => Ok("image/jpeg"),
+        "png" | "apng" => Ok("image/png"),
+        "jpg" | "jpeg" | "jfif" | "pjpeg" | "pjp" => Ok("image/jpeg"),
         "webp" => Ok("image/webp"),
         "gif" => Ok("image/gif"),
         "avif" => Ok("image/avif"),
         "bmp" => Ok("image/bmp"),
         "svg" => Ok("image/svg+xml"),
+        "tif" | "tiff" => Ok("image/tiff"),
+        "heic" => Ok("image/heic"),
+        "heif" => Ok("image/heif"),
         _ => Err("Unsupported image type".to_string()),
     }
 }
@@ -504,11 +665,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-const SCAN_MAX_FILES: usize = 3000;
-const SCAN_MAX_DEPTH: usize = 8;
+const SCAN_MAX_FILES: usize = 20_000;
+const SCAN_MAX_DEPTH: usize = 16;
 // Keep in sync with MAX_IMPORT_BYTES in useAssetLibrary.js: a larger file would
-// be listed by the walker and then rejected by the importer.
-const SCAN_MAX_FILE_BYTES: u64 = 25 * 1024 * 1024;
+// be listed by the walker and then rejected by the importer. This matches the
+// native asset store cap (MAX_ASSET_BYTES = 50 MB).
+const SCAN_MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
 fn scan_images_under_root(requested: &Path) -> Result<ScannedFolder, String> {
     let root = requested.canonicalize().map_err(|err| {
@@ -544,6 +706,7 @@ fn scan_images_under_root(requested: &Path) -> Result<ScannedFolder, String> {
                 continue;
             };
             if file_type.is_symlink() {
+                skipped += 1;
                 continue;
             }
             if file_type.is_dir() {
@@ -556,6 +719,7 @@ fn scan_images_under_root(requested: &Path) -> Result<ScannedFolder, String> {
 
             let path = entry.path();
             let Ok(media_type) = media_type_for_path(&path) else {
+                skipped += 1;
                 continue;
             };
             let Ok(metadata) = entry.metadata() else {
@@ -585,6 +749,12 @@ fn scan_images_under_root(requested: &Path) -> Result<ScannedFolder, String> {
                 file_name: name,
                 media_type: media_type.to_string(),
                 bytes: metadata.len(),
+                modified_ms: metadata
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_millis() as u64)
+                    .unwrap_or(0),
             });
         }
     }
@@ -643,7 +813,42 @@ mod tests {
     fn maps_supported_image_extensions() {
         assert_eq!(extension_for_media_type("image/jpeg", "a.bin").unwrap(), "jpg");
         assert_eq!(extension_for_media_type("", "photo.webp").unwrap(), "webp");
+        assert_eq!(extension_for_media_type("image/heic", "photo.bin").unwrap(), "heic");
+        assert_eq!(extension_for_media_type("image/tiff", "scan.bin").unwrap(), "tiff");
         assert!(extension_for_media_type("application/pdf", "a.pdf").is_err());
+    }
+
+    #[test]
+    fn hashes_imported_bytes_as_sha256_hex() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(sha256_hex(b"").len(), 64);
+    }
+
+    #[test]
+    fn builds_a_jpeg_thumbnail_and_dimensions_without_a_data_url() {
+        let mut source = Vec::new();
+        let image = image::RgbaImage::from_pixel(640, 480, image::Rgba([12, 34, 56, 255]));
+        image
+            .write_to(
+                &mut std::io::Cursor::new(&mut source),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+
+        assert_eq!(image_dimensions(&source), (640, 480));
+        let thumbnail = encode_thumbnail(&source).expect("thumbnail");
+        // JPEG magic, and small enough to stay under MAX_THUMB_BYTES.
+        assert_eq!(&thumbnail[..2], &[0xFF, 0xD8]);
+        assert!(thumbnail.len() < MAX_THUMB_BYTES);
+        let decoded = image::load_from_memory(&thumbnail).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (320, 240));
+
+        // Bytes that are not an image stay importable: no dimensions, no thumb.
+        assert_eq!(image_dimensions(b"not-an-image"), (0, 0));
+        assert!(encode_thumbnail(b"not-an-image").is_none());
     }
 
     #[test]
@@ -700,10 +905,26 @@ mod tests {
         assert_eq!(scanned.images[0].media_type, "image/png");
         assert_eq!(scanned.images[1].media_type, "image/svg+xml");
         assert_eq!(scanned.images[1].file_name, "diagram.svg");
-        assert_eq!(scanned.skipped, 2);
+        assert_eq!(scanned.skipped, 3);
         assert!(!scanned.truncated);
 
         assert!(scan_images_under_root(&root.join("cover.png")).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scans_more_than_one_thousand_images() {
+        let root = test_library_dir("scan-volume");
+        let _ = fs::remove_dir_all(&root);
+        let bulk = root.join("bulk");
+        fs::create_dir_all(&bulk).unwrap();
+        for index in 0..2000 {
+            fs::write(bulk.join(format!("photo-{index:04}.png")), b"png-bytes").unwrap();
+        }
+
+        let scanned = scan_images_under_root(&root).unwrap();
+        assert_eq!(scanned.images.len(), 2000);
+        assert!(!scanned.truncated);
         let _ = fs::remove_dir_all(&root);
     }
 

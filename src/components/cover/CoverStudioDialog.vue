@@ -97,7 +97,7 @@ function close() {
 }
 
 function save() {
-  if (!design.title.trim()) return;
+  // A cover title is optional; an empty one renders no title line.
   const serialized = studio.serialize();
   serialized.title = serialized.title.trim();
   serialized.subtitle = serialized.subtitle.trim();

@@ -76,7 +76,7 @@ const fontClass = computed(() => {
 
       <div class="cover-design__main">
         <span class="cover-design__index">01</span>
-        <h1 class="cover-design__title">{{ design.title }}</h1>
+        <h1 v-if="design.title" class="cover-design__title">{{ design.title }}</h1>
         <p v-if="design.subtitle" class="cover-design__subtitle">{{ design.subtitle }}</p>
       </div>
 

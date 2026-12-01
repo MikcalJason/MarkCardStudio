@@ -97,7 +97,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "paper",
     fit: "cover",
     labelKey: "sceneMockup.templates.studioWall",
-    image: "/mockups/studio-wall.jpg",
+    image: "/mockups/场景模板03·极简白墙海报.jpg",
     quad: {
       tl: [0.2656, 0.2252],
       tr: [0.7660, 0.2190],
@@ -113,7 +113,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "contain",
     labelKey: "sceneMockup.templates.library",
-    image: "/mockups/library.jpg",
+    image: "/mockups/场景模板04·图书馆自习.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.3171, 0.3098],
@@ -134,7 +134,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "contain",
     labelKey: "sceneMockup.templates.classroom",
-    image: "/mockups/classroom.jpg",
+    image: "/mockups/场景模板05·教室课桌.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.3204, 0.3639],
@@ -157,7 +157,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "fill",
     labelKey: "sceneMockup.templates.cafe",
-    image: "/mockups/cafe.jpg",
+    image: "/mockups/场景模板06·咖啡馆.jpg",
     imageVersion: 2,
     quad: {
       tl: [0.2458, 0.2013],
@@ -180,7 +180,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "contain",
     labelKey: "sceneMockup.templates.rail",
-    image: "/mockups/rail.jpg",
+    image: "/mockups/场景模板07·高铁旅途.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.3766, 0.3044],
@@ -205,7 +205,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     // would cut most of the card; the margin fill continues the paper instead.
     fit: "contain",
     labelKey: "sceneMockup.templates.posterWall",
-    image: "/mockups/poster-wall.jpg",
+    image: "/mockups/场景模板08·海报墙.jpg",
     imageVersion: 2,
     quad: {
       tl: [0.2743, 0.2516],
@@ -224,7 +224,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     // over each side edge — a print should not float in a bordered margin.
     fit: "cover",
     labelKey: "sceneMockup.templates.notebook",
-    image: "/mockups/notebook.jpg",
+    image: "/mockups/场景模板09·空白纸张.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.1556, 0.2957],
@@ -243,7 +243,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "contain",
     labelKey: "sceneMockup.templates.camping",
-    image: "/mockups/camping.jpg",
+    image: "/mockups/场景模板10·露营营地.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.360, 0.428],
@@ -264,7 +264,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "contain",
     labelKey: "sceneMockup.templates.campsite",
-    image: "/mockups/campsite.jpg",
+    image: "/mockups/场景模板11·森林露营.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.348, 0.452],
@@ -287,7 +287,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "contain",
     labelKey: "sceneMockup.templates.office",
-    image: "/mockups/office.jpg",
+    image: "/mockups/场景模板12·办公桌平板.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.245, 0.415],
@@ -309,7 +309,7 @@ export const SCENE_MOCKUP_TEMPLATES = [
     surface: "screen",
     fit: "contain",
     labelKey: "sceneMockup.templates.beach",
-    image: "/mockups/beach.jpg",
+    image: "/mockups/场景模板13·海滩度假.jpg",
     imageVersion: 1,
     quad: {
       tl: [0.228, 0.172],
@@ -327,11 +327,3 @@ export const SCENE_MOCKUP_TEMPLATES = [
 ];
 
 export const SCENE_QUAD_POINTS = ["tl", "tr", "br", "bl"];
-
-export function findSceneTemplate(id) {
-  return SCENE_MOCKUP_TEMPLATES.find((template) => template.id === id) || null;
-}
-
-export function normalizeSceneId(value) {
-  return findSceneTemplate(value) ? value : "";
-}

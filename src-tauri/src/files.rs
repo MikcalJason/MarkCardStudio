@@ -688,6 +688,8 @@ fn image_media_type(path: &Path) -> Result<&'static str, String> {
         Some("bmp") => Ok("image/bmp"),
         Some("ico") => Ok("image/x-icon"),
         Some("tiff" | "tif") => Ok("image/tiff"),
+        Some("heic") => Ok("image/heic"),
+        Some("heif") => Ok("image/heif"),
         _ => Ok("image/png"),
     }
 }

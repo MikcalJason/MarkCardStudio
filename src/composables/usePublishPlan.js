@@ -41,6 +41,9 @@ function galleryDecor(gallery) {
     gallery?.showCaptions === false ? "nocaption" : "caption",
     gallery?.showNumbers ? "number" : "",
     gallery?.background || "theme",
+    // A scene replaces the whole page bitmap, so switching scenes (or removing
+    // one) has to change the hash just like any other backdrop.
+    gallery?.background === "scene" ? String(gallery?.sceneId || "") : "",
     gallery?.background === "theme" ? "" : String(gallery?.tint?.average || ""),
     String(gallery?.caption || ""),
     typography,

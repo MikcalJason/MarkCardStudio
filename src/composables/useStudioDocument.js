@@ -7,7 +7,7 @@ import { DEFAULT_THEME, THEME_LIST, getThemeByName } from "../config/themes.js";
 import { resolveCoverStickerSelection } from "../config/coverStickers.js";
 import { resolveOverlay } from "../utils/imageOverlay.js";
 import { normalizeGalleryType, GALLERY_BACKGROUNDS } from "../config/galleryTypography.js";
-import { normalizeSceneId } from "../config/sceneMockups.js";
+import { normalizeSceneId } from "./useSceneLibrary.js";
 import { i18n } from "../i18n/index.js";
 
 function t(key, params) {
@@ -1334,19 +1334,26 @@ function buildGalleryPages(work, options = {}) {
   const images = Array.isArray(work?.images)
     ? work.images.filter((image) => image && typeof image.assetId === "string")
     : [];
+  const sceneId = normalizeSceneId(work?.gallery?.sceneId);
+  const galleryBackground = GALLERY_BACKGROUNDS.includes(work?.gallery?.background)
+    ? work.gallery.background
+    : "theme";
   const layout = {
     mode: work?.gallery?.mode === "raw" ? "raw" : "template",
     fit: work?.gallery?.fit === "contain" ? "contain" : "cover",
     showCaptions: work?.gallery?.showCaptions !== false,
     showNumbers: work?.gallery?.showNumbers === true,
     frame: work?.gallery?.frame === "framed" ? "framed" : "bleed",
-    background: GALLERY_BACKGROUNDS.includes(work?.gallery?.background)
-      ? work.gallery.background
-      : "theme",
-    sceneId: normalizeSceneId(work?.gallery?.sceneId),
+    background: galleryBackground === "scene" && !sceneId ? "theme" : galleryBackground,
+    sceneId,
     type: normalizeGalleryType(work?.gallery?.type),
   };
-  const title = work?.title || options.fallbackTitle || t("workspace.untitled");
+  // A gallery cover title may be empty on purpose; the untitled fallback only
+  // applies when there is no work at all.
+  const title =
+    typeof work?.title === "string"
+      ? work.title
+      : options.fallbackTitle || t("workspace.untitled");
   const coverDesign = work?.coverDesign && typeof work.coverDesign === "object"
     ? work.coverDesign
     : null;
@@ -1355,7 +1362,7 @@ function buildGalleryPages(work, options = {}) {
     ? {
         label: t("runtime.cover"),
         kicker: coverDesign.kicker || options.kicker || "@MarkCard",
-        title: coverDesign.title || title,
+        title: typeof coverDesign.title === "string" ? coverDesign.title : title,
         bodyMarkdown: "",
         body: [],
         blocks: [],

@@ -1,9 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import {
-  SCENE_MOCKUP_TEMPLATES,
-  SCENE_QUAD_POINTS,
-  scenePageSize,
-} from "../config/sceneMockups.js";
+import { SCENE_QUAD_POINTS, scenePageSize } from "../config/sceneMockups.js";
+import { findSceneTemplate, hydrateSceneLibrary, sceneCatalog } from "./useSceneLibrary.js";
 import {
   canvasToBlob,
   composeSceneMockup,
@@ -61,7 +58,12 @@ export function useGalleryScene({ workRef, platformRef, activeImageRef = null })
 
   const template = computed(() => {
     const id = workRef.value?.gallery?.sceneId;
-    return SCENE_MOCKUP_TEMPLATES.find((scene) => scene.id === id) || null;
+    const scene = findSceneTemplate(id);
+    // A custom scene exists in storage before its photo finishes hydrating.
+    // Treating that half-loaded entry as active would start compositing against
+    // an empty URL and paint an error; waiting for the image keeps the page on
+    // the raw photo for one tick instead.
+    return scene?.image ? scene : null;
   });
   const isActive = computed(
     () => workRef.value?.gallery?.background === "scene" && Boolean(template.value),
@@ -160,11 +162,14 @@ export function useGalleryScene({ workRef, platformRef, activeImageRef = null })
     const imageQuads = readImageQuadOverrides()[image.id] || {};
     const runKey = `${image.id}|${canvasSize.width}x${canvasSize.height}`;
     // The active image may have its own correction, so previews follow that
-    // image's corners and rebuild when they move.
-    const resolved = SCENE_MOCKUP_TEMPLATES.map((scene) => {
-      const quad = imageQuads[scene.id] || overrides[scene.id] || scene.quad;
-      return { scene, quad, key: `${runKey}|${scene.id}|${quadKey(quad)}` };
-    });
+    // image's corners and rebuild when they move. A custom scene whose photo has
+    // not hydrated has nothing to composite yet; the tile keeps its placeholder.
+    const resolved = sceneCatalog.value
+      .filter((scene) => scene.image)
+      .map((scene) => {
+        const quad = imageQuads[scene.id] || overrides[scene.id] || scene.quad;
+        return { scene, quad, key: `${runKey}|${scene.id}|${quadKey(quad)}` };
+      });
     const signature = resolved.map((item) => item.key).join("|");
     if (signature === previewSignature) return;
     previewSignature = signature;
@@ -373,6 +378,9 @@ export function useGalleryScene({ workRef, platformRef, activeImageRef = null })
   }
 
   async function ensureReady() {
+    // A desktop run may begin before the custom scene photo finished hydrating;
+    // exporting then would silently fall back to the raw photo.
+    await hydrateSceneLibrary();
     if (!isActive.value || !template.value) return;
     if (activeRun) {
       await activeRun;

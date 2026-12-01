@@ -4,11 +4,13 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../AppIcon.vue";
 import AppIconButton from "../AppIconButton.vue";
 import SceneCalibrationDialog from "./SceneCalibrationDialog.vue";
+import { SCENE_CATEGORIES } from "../../config/sceneMockups.js";
 import {
-  SCENE_CATEGORIES,
-  SCENE_MOCKUP_TEMPLATES,
   findSceneTemplate,
-} from "../../config/sceneMockups.js";
+  hydrateSceneLibrary,
+  sceneCatalog,
+  sceneLabel,
+} from "../../composables/useSceneLibrary.js";
 
 const props = defineProps({
   open: {
@@ -33,7 +35,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["close", "select", "clear", "calibrated"]);
+const emit = defineEmits(["close", "select", "clear", "calibrated", "manage"]);
 const { t } = useI18n();
 const category = ref("all");
 const query = ref("");
@@ -42,20 +44,29 @@ const query = ref("");
 const calibrating = ref(false);
 
 const selectedTemplate = computed(() => findSceneTemplate(props.selectedId));
-// A scene whose photo is missing can neither be previewed nor calibrated, so it
-// leaves the list instead of showing as a broken tile.
-const missingScenes = ref(new Set());
+// A failed tile must not remove the scene from the shelf: the picker and the
+// scene library list the same scenes, and a photo that will not decode is drawn
+// as a placeholder there instead of deleting the entry the user added.
+const brokenPreviews = ref(new Set());
+const brokenPhotos = ref(new Set());
+function tileSource(scene) {
+  const preview = props.previews[scene.id];
+  if (preview && !brokenPreviews.value.has(scene.id)) return preview;
+  return brokenPhotos.value.has(scene.id) ? "" : scene.image || "";
+}
 function handleTileError(scene) {
-  if (props.previews[scene.id] || missingScenes.value.has(scene.id)) return;
-  missingScenes.value = new Set(missingScenes.value).add(scene.id);
+  if (props.previews[scene.id] && !brokenPreviews.value.has(scene.id)) {
+    brokenPreviews.value = new Set(brokenPreviews.value).add(scene.id);
+    return;
+  }
+  brokenPhotos.value = new Set(brokenPhotos.value).add(scene.id);
 }
 const filtered = computed(() => {
   const needle = query.value.trim().toLowerCase();
-  return SCENE_MOCKUP_TEMPLATES.filter((scene) => {
-    if (missingScenes.value.has(scene.id)) return false;
+  return sceneCatalog.value.filter((scene) => {
     if (category.value !== "all" && scene.category !== category.value) return false;
     if (!needle) return true;
-    const label = t(scene.labelKey).toLowerCase();
+    const label = sceneLabel(scene, t).toLowerCase();
     const group = t(`sceneMockup.categories.${scene.category}`).toLowerCase();
     return label.includes(needle) || group.includes(needle) || scene.id.includes(needle);
   });
@@ -72,7 +83,11 @@ watch(
     category.value = "all";
     // A tile error can be a transient decode refusal, so retry the whole shelf
     // each time the picker opens instead of hiding a scene for the session.
-    missingScenes.value = new Set();
+    brokenPreviews.value = new Set();
+    brokenPhotos.value = new Set();
+    // Photos added or read while the app was running are retried here, so the
+    // shelf is complete by the time the user looks at it.
+    hydrateSceneLibrary().catch(() => {});
   },
 );
 </script>
@@ -103,9 +118,19 @@ watch(
               {{ t("sceneMockup.pickerSubtitle") }}
             </p>
           </div>
-          <AppIconButton small :aria-label="t('common.close')" :title="t('common.close')" @click="emit('close')">
-            <AppIcon name="x" :size="16" />
-          </AppIconButton>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700/70"
+              @click="emit('manage')"
+            >
+              <AppIcon name="layout-grid" :size="13" />
+              {{ t("sceneMockup.manage") }}
+            </button>
+            <AppIconButton small :aria-label="t('common.close')" :title="t('common.close')" @click="emit('close')">
+              <AppIcon name="x" :size="16" />
+            </AppIconButton>
+          </div>
         </header>
 
         <div class="flex flex-col gap-2.5 border-b border-slate-200/80 px-4 py-3 dark:border-slate-700/70 sm:flex-row sm:items-center">
@@ -145,21 +170,30 @@ watch(
               v-for="scene in filtered"
               :key="scene.id"
               type="button"
-              class="group overflow-hidden rounded-xl border text-left transition"
+              class="group overflow-hidden rounded-xl border text-left transition disabled:cursor-not-allowed"
               :class="selectedId === scene.id
                 ? 'border-blue-500 ring-2 ring-blue-500/30'
                 : 'border-slate-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:border-slate-700 dark:hover:border-blue-500/70'"
               :aria-pressed="selectedId === scene.id"
+              :disabled="!tileSource(scene)"
               @click="emit('select', scene.id)"
             >
               <div class="relative aspect-[3/4] overflow-hidden bg-slate-100 dark:bg-slate-800">
                 <img
-                  :src="previews[scene.id] || scene.image"
-                  :alt="t(scene.labelKey)"
+                  v-if="tileSource(scene)"
+                  :src="tileSource(scene)"
+                  :alt="sceneLabel(scene, t)"
                   class="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                   loading="lazy"
                   @error="handleTileError(scene)"
                 />
+                <div
+                  v-else
+                  class="grid h-full w-full place-items-center gap-1 px-2 text-center text-[10px] text-slate-400 dark:text-slate-500"
+                >
+                  <AppIcon name="image-off" :size="20" />
+                  <span>{{ t("sceneMockup.photoMissing") }}</span>
+                </div>
                 <span
                   v-if="selectedId === scene.id"
                   class="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-white shadow-sm"
@@ -169,7 +203,7 @@ watch(
               </div>
               <div class="px-2.5 py-2">
                 <p class="truncate text-[11px] font-semibold text-slate-800 dark:text-slate-100">
-                  {{ t(scene.labelKey) }}
+                  {{ sceneLabel(scene, t) }}
                 </p>
                 <p class="mt-0.5 text-[10px] text-slate-400 dark:text-slate-500">
                   {{ t(`sceneMockup.categories.${scene.category}`) }}
@@ -194,7 +228,7 @@ watch(
               {{ t("sceneMockup.previewGenerating") }}
             </span>
             <span class="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400">
-              {{ selectedTemplate ? `${t("sceneMockup.current")} · ${t(selectedTemplate.labelKey)}` : t("gallery.sceneNone") }}
+              {{ selectedTemplate ? `${t("sceneMockup.current")} · ${sceneLabel(selectedTemplate, t)}` : t("gallery.sceneNone") }}
             </span>
           </div>
           <div class="flex items-center gap-2">

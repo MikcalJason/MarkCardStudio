@@ -1,12 +1,18 @@
 const IMAGE_MEDIA_TYPES = {
   png: "image/png",
+  apng: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
+  jfif: "image/jpeg",
   webp: "image/webp",
   gif: "image/gif",
   avif: "image/avif",
   bmp: "image/bmp",
   svg: "image/svg+xml",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  heic: "image/heic",
+  heif: "image/heif",
 };
 
 export function mediaTypeFromFileName(fileName = "") {

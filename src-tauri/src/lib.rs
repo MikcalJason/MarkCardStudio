@@ -4,6 +4,7 @@ mod channels;
 mod files;
 mod publish;
 mod qr_preview;
+mod scenes;
 mod wechat;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,8 +57,32 @@ fn exit_application(app: tauri::AppHandle, state: tauri::State<'_, ExitState>) {
     app.exit(0);
 }
 
+/// A panic during a long job leaves no console to read in a bundled app, so the
+/// message is appended to a file the user can hand back when reporting "the scan
+/// just quits".
+fn install_panic_log() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map(|location| format!("{}:{}", location.file(), location.line()))
+            .unwrap_or_else(|| "unknown".to_string());
+        let line = format!("[{location}] {info}\n");
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::env::temp_dir().join("markcard-panic.log"))
+        {
+            let _ = file.write_all(line.as_bytes());
+        }
+        previous(info);
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    install_panic_log();
     let builder = tauri::Builder::default().manage(ExitState {
         approved: AtomicBool::new(false),
     });
@@ -104,6 +129,10 @@ pub fn run() {
             files::list_custom_fonts,
             files::read_custom_font,
             files::delete_custom_font,
+            scenes::pick_scene_image_file,
+            scenes::store_scene_image,
+            scenes::read_scene_image,
+            scenes::delete_scene_image,
             assets::pick_asset_files,
             assets::pick_asset_folder,
             assets::scan_image_folder,
@@ -120,6 +149,7 @@ pub fn run() {
             assets::read_asset_library,
             assets::write_asset_library,
             assets::store_asset_file,
+            assets::import_scanned_asset,
             assets::read_asset_file,
             assets::mirror_asset,
             assets::delete_asset_file,

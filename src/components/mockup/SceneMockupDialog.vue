@@ -6,10 +6,14 @@ import AppIcon from "../AppIcon.vue";
 import AppIconButton from "../AppIconButton.vue";
 import {
   SCENE_CATEGORIES,
-  SCENE_MOCKUP_TEMPLATES,
   SCENE_QUAD_POINTS,
   scenePageSize,
 } from "../../config/sceneMockups.js";
+import {
+  hydrateSceneLibrary,
+  sceneCatalog,
+  sceneLabel,
+} from "../../composables/useSceneLibrary.js";
 import {
   canvasToBlob,
   composeSceneMockup,
@@ -61,15 +65,15 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["close", "folder-picked", "exported"]);
+const emit = defineEmits(["close", "folder-picked", "exported", "manage"]);
 
 const { t } = useI18n();
-const templates = SCENE_MOCKUP_TEMPLATES;
+const templates = sceneCatalog;
 const PREVIEW_WIDTH = 768;
 const PREVIEW_HEIGHT = 1024;
 
-const selectedIds = ref(templates[0] ? [templates[0].id] : []);
-const activeId = ref(templates[0]?.id || "");
+const selectedIds = ref(templates.value[0] ? [templates.value[0].id] : []);
+const activeId = ref(templates.value[0]?.id || "");
 const categoryFilter = ref("all");
 const searchQuery = ref("");
 const quadOverrides = ref(readSceneQuadOverrides());
@@ -89,7 +93,7 @@ let cardToken = 0;
 let previewToken = 0;
 
 const activeTemplate = computed(
-  () => templates.find((template) => template.id === activeId.value) || templates[0],
+  () => templates.value.find((template) => template.id === activeId.value) || templates.value[0],
 );
 
 const activeQuad = computed(() => {
@@ -102,25 +106,25 @@ const activeQuad = computed(() => {
 });
 
 const selectedTemplates = computed(() =>
-  templates.filter((template) => selectedIds.value.includes(template.id)),
+  templates.value.filter((template) => selectedIds.value.includes(template.id)),
 );
 
-// A scene whose photo is missing can neither be previewed nor exported, so it
-// leaves the shelf instead of sitting there as a broken tile.
-const missingScenes = ref(new Set());
+// A scene whose photo is missing can neither be previewed nor exported, but it
+// still belongs on the shelf: hiding it made this list disagree with the scene
+// library. It is drawn as a placeholder and skipped by the export instead.
+const brokenScenes = ref(new Set());
 function handleTileError(template) {
-  if (missingScenes.value.has(template.id)) return;
-  missingScenes.value = new Set(missingScenes.value).add(template.id);
+  if (brokenScenes.value.has(template.id)) return;
+  brokenScenes.value = new Set(brokenScenes.value).add(template.id);
 }
 
 const filteredTemplates = computed(() => {
   const needle = searchQuery.value.trim().toLowerCase();
-  return templates.filter((template) => {
-    if (missingScenes.value.has(template.id)) return false;
+  return templates.value.filter((template) => {
     if (categoryFilter.value !== "all" && template.category !== categoryFilter.value) return false;
     if (!needle) return true;
     return (
-      t(template.labelKey).toLowerCase().includes(needle) ||
+      sceneLabel(template, t).toLowerCase().includes(needle) ||
       t(`sceneMockup.categories.${template.category}`).toLowerCase().includes(needle) ||
       template.id.includes(needle)
     );
@@ -147,8 +151,11 @@ const polygonPoints = computed(() =>
 // demand through the shared cache, so opening the dialog with 29 templates no
 // longer decodes every photo up front.
 async function ensureScene(id) {
-  const template = templates.find((item) => item.id === id);
+  const template = templates.value.find((item) => item.id === id);
   if (!template) return null;
+  // A custom scene whose photo has not hydrated has nothing to load; the export
+  // counts it as skipped rather than failing on an empty path.
+  if (!template.image) return null;
   if (sceneImages.value[id]) return sceneImages.value[id];
   if (!sceneLoads.has(id)) {
     const load = loadSceneImage(template.image)
@@ -274,15 +281,17 @@ async function refreshPreview() {
 async function initialize() {
   status.value = "";
   error.value = "";
+  brokenScenes.value = new Set();
   if (!selectedIds.value.length && activeId.value) {
     selectedIds.value = [activeId.value];
   }
-  if (!templates.some((template) => template.id === activeId.value)) {
-    activeId.value = templates[0]?.id || "";
+  if (!templates.value.some((template) => template.id === activeId.value)) {
+    activeId.value = templates.value[0]?.id || "";
   }
   quadOverrides.value = readSceneQuadOverrides();
   await nextTick();
   await Promise.all([
+    hydrateSceneLibrary().catch(() => {}),
     ensureScene(activeId.value).catch(() => null),
     renderCardImage(),
   ]);
@@ -473,6 +482,25 @@ watch(
   },
 );
 
+// Scene management can hide or delete the scene currently open here, so the
+// selection follows the catalogue instead of pointing at a vanished id.
+watch(
+  sceneCatalog,
+  (list) => {
+    const ids = new Set(list.map((scene) => scene.id));
+    selectedIds.value = selectedIds.value.filter((id) => ids.has(id));
+    if (!selectedIds.value.length && activeId.value && ids.has(activeId.value)) {
+      selectedIds.value = [activeId.value];
+    }
+    if (!ids.has(activeId.value)) {
+      activeId.value = selectedIds.value[0] || list[0]?.id || "";
+      dragIndex.value = -1;
+      dragQuad.value = null;
+      if (props.open) renderCardImage().then(refreshPreview);
+    }
+  },
+);
+
 watch(
   () => [props.pageIndex, props.pages.length],
   () => {
@@ -576,21 +604,31 @@ onBeforeUnmount(() => {
                 @keydown.enter.prevent="selectTemplate(template.id)"
               >
                 <img
+                  v-if="template.image && !brokenScenes.has(template.id)"
                   :src="template.image"
-                  :alt="t(template.labelKey)"
+                  :alt="sceneLabel(template, t)"
                   class="h-16 w-16 shrink-0 rounded-lg object-cover"
                   loading="lazy"
                   @error="handleTileError(template)"
                 />
+                <div
+                  v-else
+                  class="grid h-16 w-16 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500"
+                  :title="t('sceneMockup.photoMissing')"
+                >
+                  <AppIcon name="image-off" :size="18" />
+                </div>
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    {{ t(template.labelKey) }}
+                    {{ sceneLabel(template, t) }}
                   </p>
                   <p class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     {{
-                      selectedIds.includes(template.id)
-                        ? t("sceneMockup.selected")
-                        : t("sceneMockup.unselected")
+                      brokenScenes.has(template.id)
+                        ? t("sceneMockup.photoMissing")
+                        : selectedIds.includes(template.id)
+                          ? t("sceneMockup.selected")
+                          : t("sceneMockup.unselected")
                     }}
                   </p>
                 </div>
@@ -602,7 +640,7 @@ onBeforeUnmount(() => {
                       ? 'border-blue-500 bg-blue-500 text-white'
                       : 'border-slate-300 bg-white text-transparent dark:border-slate-600 dark:bg-slate-800'
                   "
-                  :aria-label="t(template.labelKey)"
+                  :aria-label="sceneLabel(template, t)"
                   :aria-pressed="selectedIds.includes(template.id)"
                   @click.stop="toggleTemplate(template.id)"
                 >
@@ -622,14 +660,24 @@ onBeforeUnmount(() => {
               <p class="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                 {{ t("sceneMockup.calibrateHint") }}
               </p>
-              <button
-                type="button"
-                class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700/70"
-                @click="resetCalibration"
-              >
-                <AppIcon name="rotate-ccw" :size="13" />
-                {{ t("sceneMockup.resetCalibration") }}
-              </button>
+              <div class="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700/70"
+                  @click="resetCalibration"
+                >
+                  <AppIcon name="rotate-ccw" :size="13" />
+                  {{ t("sceneMockup.resetCalibration") }}
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700/70"
+                  @click="emit('manage')"
+                >
+                  <AppIcon name="layout-grid" :size="13" />
+                  {{ t("sceneMockup.manage") }}
+                </button>
+              </div>
             </div>
           </aside>
 

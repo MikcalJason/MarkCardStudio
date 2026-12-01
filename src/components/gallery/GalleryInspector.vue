@@ -3,7 +3,7 @@ import { ref, watch, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../AppIcon.vue";
 import { createDefaultGalleryLayout } from "../../composables/useWork.js";
-import { findSceneTemplate } from "../../config/sceneMockups.js";
+import { findSceneTemplate, sceneLabel } from "../../composables/useSceneLibrary.js";
 import {
   GALLERY_FONT_PRESETS,
   GALLERY_TITLE_WEIGHTS,
@@ -143,7 +143,9 @@ function ratioLabel(value) {
 
 function commitTitle() {
   const nextTitle = titleDraft.value.trim();
-  if (!nextTitle || nextTitle === props.title) {
+  // An empty cover title is a real choice: it hides the title on the card
+  // instead of falling back to the work name.
+  if (nextTitle === (props.title || "")) {
     titleDraft.value = props.title || "";
     return;
   }
@@ -201,7 +203,7 @@ function commitTitle() {
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">{{ t("gallery.sceneLabel") }}</span>
           <span class="truncate text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-            {{ sceneTemplate ? t(sceneTemplate.labelKey) : t("gallery.sceneNone") }}
+            {{ sceneTemplate ? sceneLabel(sceneTemplate, t) : t("gallery.sceneNone") }}
           </span>
         </div>
         <button

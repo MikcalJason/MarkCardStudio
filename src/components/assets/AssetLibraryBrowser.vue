@@ -70,7 +70,6 @@ const tagOptions = computed(() => [
   { value: "", label: t("assets.filters.tagAll") },
   ...props.library.allTags.value.map((tag) => ({ value: tag, label: tag })),
 ]);
-const staleRoots = computed(() => props.library.staleRoots.value);
 const visibleAssets = computed(() => props.library.filteredAssets.value.slice(0, visibleCount.value));
 // The management surface sends either the explicit selection or whatever card is
 // open, so the primary action is never dead after a single click.
@@ -137,10 +136,6 @@ function toggleSortDirection() {
 
 function clearFilters() {
   props.library.resetFilters();
-}
-
-async function handleRescanAll() {
-  await props.library.rescanAllRoots();
 }
 
 async function handleScanFolder() {
@@ -498,8 +493,86 @@ function handleKeydown(event) {
   }
 }
 
+// The folder rail and the grid share one dialog, so the splitter is the only
+// way to give a deep tree more room without shrinking the grid everywhere.
+const TREE_WIDTH_KEY = "markcard_asset_tree_width_v1";
+const TREE_WIDTH_DEFAULT = 240;
+const TREE_WIDTH_MIN = 180;
+const TREE_WIDTH_MAX = 460;
+
+function readTreeWidth() {
+  try {
+    const stored = Number(localStorage.getItem(TREE_WIDTH_KEY));
+    if (Number.isFinite(stored) && stored >= TREE_WIDTH_MIN && stored <= TREE_WIDTH_MAX) {
+      return Math.round(stored);
+    }
+  } catch {
+    // A blocked storage read only loses the remembered width.
+  }
+  return TREE_WIDTH_DEFAULT;
+}
+
+const treeWidth = ref(readTreeWidth());
+const isResizingTree = ref(false);
+let resizeStartX = 0;
+let resizeStartWidth = TREE_WIDTH_DEFAULT;
+
+function applyTreeWidth(width) {
+  treeWidth.value = Math.min(TREE_WIDTH_MAX, Math.max(TREE_WIDTH_MIN, Math.round(width)));
+}
+
+function persistTreeWidth() {
+  try {
+    localStorage.setItem(TREE_WIDTH_KEY, String(treeWidth.value));
+  } catch {
+    // Width is a preference; failing to save it is harmless.
+  }
+}
+
+function startTreeResize(event) {
+  if (event.button !== undefined && event.button !== 0) return;
+  resizeStartX = event.clientX;
+  resizeStartWidth = treeWidth.value;
+  isResizingTree.value = true;
+  document.body.style.userSelect = "none";
+  document.body.style.cursor = "col-resize";
+  window.addEventListener("pointermove", handleTreeResizeMove);
+  window.addEventListener("pointerup", stopTreeResize);
+  window.addEventListener("pointercancel", stopTreeResize);
+  event.preventDefault();
+}
+
+function handleTreeResizeMove(event) {
+  if (!isResizingTree.value) return;
+  applyTreeWidth(resizeStartWidth + event.clientX - resizeStartX);
+}
+
+function stopTreeResize() {
+  if (!isResizingTree.value) return;
+  isResizingTree.value = false;
+  document.body.style.userSelect = "";
+  document.body.style.cursor = "";
+  window.removeEventListener("pointermove", handleTreeResizeMove);
+  window.removeEventListener("pointerup", stopTreeResize);
+  window.removeEventListener("pointercancel", stopTreeResize);
+  persistTreeWidth();
+}
+
+function nudgeTreeWidth(step) {
+  applyTreeWidth(treeWidth.value + step);
+  persistTreeWidth();
+}
+
+function resetTreeWidth() {
+  applyTreeWidth(TREE_WIDTH_DEFAULT);
+  persistTreeWidth();
+}
+
 onMounted(() => window.addEventListener("keydown", handleKeydown));
-onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleKeydown);
+  if (isResizingTree.value) stopTreeResize();
+});
 </script>
 
 <template>
@@ -585,8 +658,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
         <div class="flex min-h-0 flex-1">
           <aside
             v-if="library.hasAssets.value || library.folderTree.value.length"
-            class="w-60 shrink-0 flex-col border-r border-slate-200/80 px-2 py-3 dark:border-slate-800"
+            class="shrink-0 flex-col px-2 py-3"
             :class="embedded ? 'flex' : 'hidden lg:flex'"
+            :style="{ width: `${treeWidth}px` }"
           >
             <AssetFolderTree
               class="min-h-0 flex-1"
@@ -594,6 +668,32 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
               @detach-request="handleDetachRequest"
             />
           </aside>
+
+          <div
+            v-if="library.hasAssets.value || library.folderTree.value.length"
+            role="separator"
+            aria-orientation="vertical"
+            :aria-label="t('assets.resizeTree')"
+            :aria-valuenow="treeWidth"
+            :aria-valuemin="TREE_WIDTH_MIN"
+            :aria-valuemax="TREE_WIDTH_MAX"
+            tabindex="0"
+            class="group relative w-[5px] shrink-0 cursor-col-resize touch-none outline-none"
+            :class="embedded ? 'block' : 'hidden lg:block'"
+            :title="t('assets.resizeTree')"
+            @pointerdown="startTreeResize"
+            @dblclick="resetTreeWidth"
+            @keydown.left.prevent="nudgeTreeWidth(-16)"
+            @keydown.right.prevent="nudgeTreeWidth(16)"
+            @keydown.home.prevent="resetTreeWidth"
+          >
+            <span
+              class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-colors"
+              :class="isResizingTree
+                ? 'bg-blue-500'
+                : 'bg-slate-200/90 group-hover:bg-blue-400 group-focus-visible:bg-blue-400 dark:bg-slate-800 dark:group-hover:bg-blue-500'"
+            ></span>
+          </div>
 
           <div class="flex min-w-0 flex-1 flex-col">
             <div class="shrink-0 border-b border-slate-200/80 px-4 py-2.5 dark:border-slate-800">
@@ -720,23 +820,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
                 <AppIcon name="alert-circle" :size="13" class="shrink-0" />
                 {{ library.error.value }}
               </p>
-
-              <div
-                v-if="staleRoots.length && !library.isImporting.value"
-                class="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200/90 bg-amber-50/70 px-2.5 py-2 text-xs font-semibold text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300"
-              >
-                <AppIcon name="refresh-cw" :size="13" class="shrink-0" />
-                <span>{{ t("assets.staleBar", { count: staleRoots.length }) }}</span>
-                <button
-                  type="button"
-                  class="ml-auto inline-flex h-7 items-center gap-1.5 rounded-md bg-amber-600 px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  :disabled="!library.isDesktop.value || library.isImporting.value"
-                  :title="library.isDesktop.value ? t('assets.rescanAllHint') : t('assets.scanDesktopOnly')"
-                  @click="handleRescanAll"
-                >
-                  {{ t("assets.rescanAll") }}
-                </button>
-              </div>
             </div>
 
             <div class="min-h-0 flex-1 overflow-y-auto p-4">

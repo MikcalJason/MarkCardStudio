@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../AppIcon.vue";
-import { SCENE_QUAD_POINTS, findSceneTemplate } from "../../config/sceneMockups.js";
+import { SCENE_QUAD_POINTS } from "../../config/sceneMockups.js";
+import { findSceneTemplate, sceneLabel } from "../../composables/useSceneLibrary.js";
 import {
   composeSceneMockup,
   loadImageSource,
@@ -330,7 +331,7 @@ const quadClipPath = computed(() => {
 const title = computed(() => {
   const scene0 = template.value;
   if (!scene0) return t("sceneMockup.calibrate");
-  const label = t(scene0.labelKey);
+  const label = sceneLabel(scene0, t);
   return props.imageId ? `${label} · ${t("sceneMockup.calibrateForImage")}` : label;
 });
 </script>

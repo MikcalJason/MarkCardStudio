@@ -1,7 +1,7 @@
 import { computed, ref, watch } from "vue";
 import { normalizeOverlay } from "../utils/imageOverlay.js";
 import { DEFAULT_GALLERY_TYPE, GALLERY_BACKGROUNDS, normalizeGalleryType } from "../config/galleryTypography.js";
-import { normalizeSceneId } from "../config/sceneMockups.js";
+import { normalizeSceneId } from "./useSceneLibrary.js";
 import { normalizeTint } from "../utils/imageTint.js";
 
 const WORKS_KEY = "markcard_works_v1";
@@ -91,6 +91,12 @@ function normalizeVariant(raw) {
 
 function normalizeWork(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.id !== "string") return null;
+  // A scene that was deleted no longer resolves, so its backdrop mode must fall
+  // back to the neutral matte instead of staying "scene" without a scene.
+  const sceneId = normalizeSceneId(raw.gallery?.sceneId);
+  const galleryBackground = GALLERY_BACKGROUNDS.includes(raw.gallery?.background)
+    ? raw.gallery.background
+    : "theme";
   return {
     schemaVersion: 1,
     id: raw.id,
@@ -123,10 +129,8 @@ function normalizeWork(raw) {
       showCaptions: raw.gallery?.showCaptions !== false,
       showNumbers: raw.gallery?.showNumbers === true,
       frame: raw.gallery?.frame === "framed" ? "framed" : "bleed",
-      background: GALLERY_BACKGROUNDS.includes(raw.gallery?.background)
-        ? raw.gallery.background
-        : "theme",
-      sceneId: normalizeSceneId(raw.gallery?.sceneId),
+      background: galleryBackground === "scene" && !sceneId ? "theme" : galleryBackground,
+      sceneId,
       type: normalizeGalleryType(raw.gallery?.type),
     },
     variants: Array.isArray(raw.variants)

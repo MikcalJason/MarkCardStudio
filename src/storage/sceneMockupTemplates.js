@@ -1,11 +1,8 @@
-import { SCENE_MOCKUP_TEMPLATES, SCENE_QUAD_POINTS } from "../config/sceneMockups.js";
+import { SCENE_QUAD_POINTS } from "../config/sceneMockups.js";
+import { findSceneMetadata } from "./sceneLibrary.js";
 import { normalizeQuad } from "../utils/sceneMockup.js";
 
 const OVERRIDES_KEY = "markcard_scene_mockups_v1";
-
-const TEMPLATE_BY_ID = new Map(
-  SCENE_MOCKUP_TEMPLATES.map((template) => [template.id, template]),
-);
 
 // A stored correction describes one particular version of a photo's panel. When
 // that photo or its shipped calibration changes, the correction is no longer an
@@ -15,13 +12,28 @@ const TEMPLATE_BY_ID = new Map(
 // id invalidates its corrections.
 const SIGNATURE_CACHE = new Map();
 
-function sceneSignature(sceneId) {
-  if (SIGNATURE_CACHE.has(sceneId)) return SIGNATURE_CACHE.get(sceneId);
-  const template = TEMPLATE_BY_ID.get(sceneId);
+// Scene photos were renamed to 场景模板NN·…; corners calibrated against the old
+// path are still valid, so the old signature is accepted once and upgraded.
+const RENAMED_IMAGE_PATHS = {
+  "studio-wall": "/mockups/studio-wall.jpg",
+  library: "/mockups/library.jpg",
+  classroom: "/mockups/classroom.jpg",
+  cafe: "/mockups/cafe.jpg",
+  rail: "/mockups/rail.jpg",
+  "poster-wall": "/mockups/poster-wall.jpg",
+  notebook: "/mockups/notebook.jpg",
+  camping: "/mockups/camping.jpg",
+  campsite: "/mockups/campsite.jpg",
+  office: "/mockups/office.jpg",
+  beach: "/mockups/beach.jpg",
+};
+
+function signatureWithImage(sceneId, image) {
+  const template = findSceneMetadata(sceneId);
   if (!template) return "";
   const text = [
     sceneId,
-    template.image || "",
+    image || "",
     template.imageVersion || "",
     SCENE_QUAD_POINTS.map((key) => template.quad[key].join(",")).join(";"),
   ].join("|");
@@ -29,7 +41,13 @@ function sceneSignature(sceneId) {
   for (let index = 0; index < text.length; index += 1) {
     hash = ((hash << 5) + hash + text.charCodeAt(index)) | 0;
   }
-  const signature = String(hash);
+  return String(hash);
+}
+
+function sceneSignature(sceneId) {
+  if (SIGNATURE_CACHE.has(sceneId)) return SIGNATURE_CACHE.get(sceneId);
+  const template = findSceneMetadata(sceneId);
+  const signature = template ? signatureWithImage(sceneId, template.image) : "";
   SIGNATURE_CACHE.set(sceneId, signature);
   return signature;
 }
@@ -60,16 +78,26 @@ function readStore() {
   // offset against an unknown calibration, so it is dropped.
   const rawSignatures =
     stored.signatures && typeof stored.signatures === "object" ? stored.signatures : {};
-  const isCurrent = (sceneId) =>
-    Boolean(rawSignatures[sceneId]) && rawSignatures[sceneId] === sceneSignature(sceneId);
+  let migrated = false;
+  const isCurrent = (sceneId) => {
+    const raw = rawSignatures[sceneId];
+    if (!raw) return false;
+    if (raw === sceneSignature(sceneId)) return true;
+    const legacyPath = RENAMED_IMAGE_PATHS[sceneId];
+    if (legacyPath && raw === signatureWithImage(sceneId, legacyPath)) {
+      migrated = true;
+      return true;
+    }
+    return false;
+  };
 
   const rawScenes = stored.scenes && typeof stored.scenes === "object" ? stored.scenes : {};
   for (const [sceneId, quad] of Object.entries(rawScenes)) {
-    const template = TEMPLATE_BY_ID.get(sceneId);
+    const template = findSceneMetadata(sceneId);
     if (!template || !quad || typeof quad !== "object") continue;
     if (!("tl" in quad) || !isCurrent(sceneId)) continue;
     scenes[sceneId] = normalizeQuad(quad, template.quad);
-    signatures[sceneId] = rawSignatures[sceneId];
+    signatures[sceneId] = sceneSignature(sceneId);
   }
 
   const rawImages = stored.images && typeof stored.images === "object" ? stored.images : {};
@@ -77,15 +105,16 @@ function readStore() {
     if (!imageId || !byScene || typeof byScene !== "object") continue;
     const entries = {};
     for (const [sceneId, quad] of Object.entries(byScene)) {
-      const template = TEMPLATE_BY_ID.get(sceneId);
+      const template = findSceneMetadata(sceneId);
       if (!template || !quad || typeof quad !== "object") continue;
       if (!isCurrent(sceneId)) continue;
       entries[sceneId] = normalizeQuad(quad, template.quad);
-      signatures[sceneId] = rawSignatures[sceneId];
+      signatures[sceneId] = sceneSignature(sceneId);
     }
     if (Object.keys(entries).length) images[imageId] = entries;
   }
 
+  if (migrated) writeStore({ scenes, images, signatures });
   return { scenes, images, signatures };
 }
 
@@ -111,13 +140,13 @@ export function readImageQuadOverrides() {
 // What the compositor should use for one image in one scene: the image's own
 // correction first, then the scene default, then the template.
 export function resolveSceneQuad(sceneId, imageId = "") {
-  if (!TEMPLATE_BY_ID.has(sceneId)) return null;
+  if (!findSceneMetadata(sceneId)) return null;
   const { scenes, images } = readStore();
   return (imageId ? images[imageId]?.[sceneId] : null) || scenes[sceneId] || null;
 }
 
 export function writeSceneQuadOverride(sceneId, quad) {
-  const template = TEMPLATE_BY_ID.get(sceneId);
+  const template = findSceneMetadata(sceneId);
   if (!template) return;
   const store = readStore();
   store.scenes[sceneId] = normalizeQuad(quad, template.quad);
@@ -146,7 +175,7 @@ function pruneSignatures(store) {
 }
 
 export function writeImageQuadOverride(imageId, sceneId, quad) {
-  const template = TEMPLATE_BY_ID.get(sceneId);
+  const template = findSceneMetadata(sceneId);
   if (!imageId || !template) return;
   const store = readStore();
   const existing = store.images[imageId] || {};
@@ -162,6 +191,27 @@ export function clearImageQuadOverride(imageId, sceneId) {
   delete existing[sceneId];
   if (Object.keys(existing).length) store.images[imageId] = existing;
   else delete store.images[imageId];
+  pruneSignatures(store);
+  writeStore(store);
+}
+
+// Deleting a custom scene removes every correction that pointed at it: the
+// photo is gone, so both the scene default and per-image entries are dead
+// offsets. The signature is pruned with them by `pruneSignatures`.
+export function clearSceneCalibrations(sceneId) {
+  const store = readStore();
+  let changed = false;
+  if (sceneId in store.scenes) {
+    delete store.scenes[sceneId];
+    changed = true;
+  }
+  for (const [imageId, byScene] of Object.entries(store.images)) {
+    if (!(sceneId in byScene)) continue;
+    delete byScene[sceneId];
+    changed = true;
+    if (!Object.keys(byScene).length) delete store.images[imageId];
+  }
+  if (!changed) return;
   pruneSignatures(store);
   writeStore(store);
 }

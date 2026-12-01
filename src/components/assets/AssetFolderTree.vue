@@ -63,6 +63,9 @@ const sourceTree = computed(() => library.sourceTree.value);
 const sourceRows = computed(() =>
   collapsedFolders.value[sourceTree.value.key] ? [] : collectFolderRows(sourceTree.value, 1, []),
 );
+const sourceDirLabel = computed(() =>
+  sourceTree.value.key === "source::" ? "" : sourceTree.value.key.replace("source::", ""),
+);
 
 function toggleFolder(key) {
   collapsedFolders.value = { ...collapsedFolders.value, [key]: !collapsedFolders.value[key] };
@@ -104,7 +107,7 @@ function handleForget(rootId) {
 </script>
 
 <template>
-  <nav class="flex flex-col overflow-y-auto" :aria-label="t('assets.folderNav')">
+  <nav class="flex flex-col overflow-y-auto pb-2" :aria-label="t('assets.folderNav')">
     <p class="mb-1 px-2 text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
       {{ t("assets.folderNav") }}
     </p>
@@ -123,30 +126,37 @@ function handleForget(rootId) {
       <span class="mt-0.5 block tabular-nums">{{ scanProgress.current }}/{{ scanProgress.total }}</span>
     </p>
 
-    <button
-      v-for="node in [
-        { key: '', icon: 'layers', labelKey: 'assets.folderAll', count: library.stats.value.total, tone: 'text-slate-400' },
-        { key: 'smart:unfiled', icon: 'archive', labelKey: 'assets.folderUnfiled', count: smartCounts.unfiled, tone: 'text-slate-400' },
-        { key: 'smart:missing', icon: 'alert-circle', labelKey: 'assets.folderMissing', count: smartCounts.missing, tone: 'text-amber-500 dark:text-amber-400' },
-      ]"
-      :key="node.key"
-      type="button"
-      class="mt-0.5 flex min-h-7 items-center gap-1.5 rounded-md px-2 text-xs transition-colors"
-      :class="library.filters.folder === node.key
-        ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
-        : 'font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'"
-      :aria-current="library.filters.folder === node.key ? 'true' : undefined"
-      @click="selectFolder(node.key)"
-    >
-      <AppIcon :name="node.icon" :size="13" class="shrink-0" :class="node.tone" />
-      <span class="truncate">{{ t(node.labelKey) }}</span>
-      <span
-        class="ml-auto shrink-0 text-[10px] font-semibold tabular-nums"
-        :class="library.filters.folder === node.key ? 'text-blue-600/80 dark:text-blue-300/80' : 'text-slate-500'"
-      >{{ node.count }}</span>
-    </button>
+    <div class="flex flex-col gap-px">
+      <button
+        v-for="node in [
+          { key: '', icon: 'layers', labelKey: 'assets.folderAll', count: library.stats.value.total, tone: 'text-slate-400' },
+          { key: 'smart:unfiled', icon: 'archive', labelKey: 'assets.folderUnfiled', count: smartCounts.unfiled, tone: 'text-slate-400' },
+          { key: 'smart:missing', icon: 'alert-circle', labelKey: 'assets.folderMissing', count: smartCounts.missing, tone: 'text-amber-500 dark:text-amber-400' },
+        ]"
+        :key="node.key"
+        type="button"
+        class="flex min-h-7 items-center gap-2 rounded-md px-2 text-xs transition-colors"
+        :class="library.filters.folder === node.key
+          ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+          : 'font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'"
+        :aria-current="library.filters.folder === node.key ? 'true' : undefined"
+        @click="selectFolder(node.key)"
+      >
+        <AppIcon :name="node.icon" :size="13" class="shrink-0" :class="node.tone" />
+        <span class="truncate">{{ t(node.labelKey) }}</span>
+        <span
+          v-if="node.count || !node.key"
+          class="ml-auto shrink-0 text-[10px] font-semibold tabular-nums"
+          :class="library.filters.folder === node.key ? 'text-blue-600/80 dark:text-blue-300/80' : 'text-slate-400 dark:text-slate-500'"
+        >{{ node.count }}</span>
+      </button>
+    </div>
 
-    <section v-for="entry in folderNav" :key="entry.root.rootId" class="mt-3">
+    <section
+      v-for="entry in folderNav"
+      :key="entry.root.rootId"
+      class="mt-2 border-t border-slate-200/70 pt-2 dark:border-slate-800"
+    >
       <div class="flex items-center gap-0.5">
         <button
           v-if="entry.hasChildren"
@@ -158,9 +168,10 @@ function handleForget(rootId) {
         >
           <AppIcon :name="entry.collapsed ? 'chevron-right' : 'chevron-down'" :size="12" />
         </button>
+        <span v-else class="w-6 shrink-0"></span>
         <button
           type="button"
-          class="flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors"
+          class="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-xs transition-colors"
           :class="library.filters.folder === entry.key
             ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
             : 'font-bold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'"
@@ -176,19 +187,63 @@ function handleForget(rootId) {
           />
           <span class="truncate">{{ entry.root.label }}</span>
           <span
-            class="ml-auto shrink-0 text-[10px] font-semibold tabular-nums"
-            :class="library.filters.folder === entry.key ? 'text-blue-600/80 dark:text-blue-300/80' : 'text-slate-500'"
+            class="ml-auto shrink-0 pl-1 text-[10px] font-semibold tabular-nums"
+            :class="library.filters.folder === entry.key ? 'text-blue-600/80 dark:text-blue-300/80' : 'text-slate-400 dark:text-slate-500'"
           >{{ entry.root.imageCount }}</span>
+        </button>
+        <button
+          type="button"
+          class="grid h-7 w-6 shrink-0 place-items-center rounded-md text-slate-400/80 transition-colors hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          :disabled="library.isImporting.value"
+          :aria-label="t('assets.rescan')"
+          :title="entry.root.lastScanAt ? t('assets.lastScan', { time: new Date(entry.root.lastScanAt).toLocaleString() }) : t('assets.rescan')"
+          @click="handleRescan(entry.root.rootId)"
+        >
+          <AppIcon :name="library.isImporting.value ? 'loader' : 'refresh-cw'" :size="12" :class="{ 'animate-spin': library.isImporting.value }" />
+        </button>
+        <button
+          type="button"
+          class="grid h-7 w-6 shrink-0 place-items-center rounded-md text-slate-400/80 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+          :aria-label="t('assets.detach')"
+          :title="t('assets.detachHint')"
+          @click="handleDetachRoot(entry.root)"
+        >
+          <AppIcon name="trash-2" :size="12" />
         </button>
       </div>
 
-      <p
-        v-if="entry.root.missingCount"
-        class="mt-1 flex items-center gap-1 px-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+      <div
+        v-if="entry.root.missingCount || entry.root.truncated || entry.root.skipped"
+        class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-8 pr-1"
       >
-        <AppIcon name="alert-circle" :size="11" class="shrink-0" />
-        {{ t("assets.missingSources", { count: entry.root.missingCount }) }}
-      </p>
+        <span
+          v-if="entry.root.missingCount"
+          class="flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+        >
+          <AppIcon name="alert-circle" :size="11" class="shrink-0" />
+          {{ t("assets.missingSources", { count: entry.root.missingCount }) }}
+        </span>
+        <button
+          v-if="entry.root.missingCount"
+          type="button"
+          class="rounded px-1 text-[10px] font-bold text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-blue-300 dark:hover:bg-blue-950/40"
+          :disabled="library.isImporting.value"
+          :title="t('assets.relocateHint')"
+          @click="handleRelocate(entry.root.rootId)"
+        >
+          {{ t("assets.relocate") }}
+        </button>
+        <span v-if="entry.root.truncated" class="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+          {{ t("assets.scanTruncated") }}
+        </span>
+        <span
+          v-if="entry.root.skipped"
+          class="text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+          :title="t('assets.scanSkippedHint')"
+        >
+          {{ t("assets.scanSkipped", { count: entry.root.skipped }) }}
+        </span>
+      </div>
 
       <AssetFolderRows
         :rows="entry.rows"
@@ -197,74 +252,42 @@ function handleForget(rootId) {
         @select="selectFolder"
         @toggle="toggleFolder"
       />
-
-      <div class="mt-1 flex flex-wrap items-center gap-1 pl-2">
-        <button
-          type="button"
-          class="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          :disabled="library.isImporting.value"
-          :title="entry.root.lastScanAt ? t('assets.lastScan', { time: new Date(entry.root.lastScanAt).toLocaleString() }) : t('assets.rescan')"
-          @click="handleRescan(entry.root.rootId)"
-        >
-          <AppIcon :name="library.isImporting.value ? 'loader' : 'refresh-cw'" :size="12" :class="{ 'animate-spin': library.isImporting.value }" />
-          {{ t("assets.rescan") }}
-        </button>
-        <button
-          v-if="entry.root.missingCount"
-          type="button"
-          class="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300/80 px-1.5 text-[11px] font-semibold text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-amber-800/80 dark:text-amber-300 dark:hover:bg-amber-950/40"
-          :disabled="library.isImporting.value"
-          :title="t('assets.relocateHint')"
-          @click="handleRelocate(entry.root.rootId)"
-        >
-          <AppIcon name="folder-open" :size="12" />
-          {{ t("assets.relocate") }}
-        </button>
-        <span v-if="entry.root.truncated" class="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-          {{ t("assets.scanTruncated") }}
-        </span>
-        <button
-          type="button"
-          class="ml-auto grid h-7 w-7 place-items-center rounded-md text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
-          :aria-label="t('assets.detach')"
-          :title="t('assets.detachHint')"
-          @click="handleDetachRoot(entry.root)"
-        >
-          <AppIcon name="trash-2" :size="12" />
-        </button>
-      </div>
     </section>
 
-    <section v-if="unmountedRoots.length" class="mt-3">
+    <section
+      v-if="unmountedRoots.length"
+      class="mt-2 border-t border-slate-200/70 pt-2 dark:border-slate-800"
+    >
       <p class="px-2 text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
         {{ t("assets.recentFolders") }}
       </p>
-      <div v-for="root in unmountedRoots" :key="root.rootId" class="mt-1 flex items-center gap-1 pl-2">
+      <div v-for="root in unmountedRoots" :key="root.rootId" class="mt-0.5 flex items-center gap-0.5">
+        <span class="w-6 shrink-0"></span>
         <button
           type="button"
-          class="flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          class="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
           :title="root.path"
           @click="handleRemount(root.rootId)"
         >
           <AppIcon name="folder" :size="13" class="shrink-0 text-slate-400" />
           <span class="truncate">{{ root.label }}</span>
-          <span class="ml-auto shrink-0 text-[10px] font-semibold tabular-nums text-slate-500">
+          <span class="ml-auto shrink-0 pl-1 text-[10px] font-semibold tabular-nums text-slate-400 dark:text-slate-500">
             {{ root.imageCount }}
           </span>
         </button>
         <button
           type="button"
-          class="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          class="grid h-7 w-6 shrink-0 place-items-center rounded-md text-slate-400/80 transition-colors hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           :disabled="library.isImporting.value"
+          :aria-label="t('assets.remount')"
           :title="t('assets.remountHint')"
           @click="handleRemount(root.rootId)"
         >
           <AppIcon :name="library.isImporting.value ? 'loader' : 'refresh-cw'" :size="12" :class="{ 'animate-spin': library.isImporting.value }" />
-          {{ t("assets.remount") }}
         </button>
         <button
           type="button"
-          class="grid h-7 w-7 place-items-center rounded-md text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+          class="grid h-7 w-6 shrink-0 place-items-center rounded-md text-slate-400/80 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
           :aria-label="t('assets.forgetRoot')"
           :title="t('assets.forgetRootHint')"
           @click="handleForget(root.rootId)"
@@ -274,7 +297,10 @@ function handleForget(rootId) {
       </div>
     </section>
 
-    <section v-if="sourceTree.count" class="mt-3">
+    <section
+      v-if="sourceTree.count"
+      class="mt-2 border-t border-slate-200/70 pt-2 dark:border-slate-800"
+    >
       <div class="flex items-center gap-0.5">
         <button
           v-if="sourceTree.children.length"
@@ -289,7 +315,7 @@ function handleForget(rootId) {
         <span v-else class="w-6 shrink-0"></span>
         <button
           type="button"
-          class="flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors"
+          class="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-xs transition-colors"
           :class="library.filters.folder === sourceTree.key
             ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
             : 'font-bold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'"
@@ -305,11 +331,19 @@ function handleForget(rootId) {
           />
           <span class="truncate">{{ t("assets.sourceTree") }}</span>
           <span
-            class="ml-auto shrink-0 text-[10px] font-semibold tabular-nums"
-            :class="library.filters.folder === sourceTree.key ? 'text-blue-600/80 dark:text-blue-300/80' : 'text-slate-500'"
+            class="ml-auto shrink-0 pl-1 text-[10px] font-semibold tabular-nums"
+            :class="library.filters.folder === sourceTree.key ? 'text-blue-600/80 dark:text-blue-300/80' : 'text-slate-400 dark:text-slate-500'"
           >{{ sourceTree.count }}</span>
         </button>
       </div>
+
+      <p
+        v-if="sourceDirLabel"
+        class="truncate px-2 pb-0.5 pl-8 text-[10px] leading-4 text-slate-400 dark:text-slate-500"
+        :title="sourceDirLabel"
+      >
+        {{ sourceDirLabel }}
+      </p>
 
       <AssetFolderRows
         :rows="sourceRows"
@@ -318,13 +352,6 @@ function handleForget(rootId) {
         @select="selectFolder"
         @toggle="toggleFolder"
       />
-      <p
-        v-if="sourceTree.key !== 'source::'"
-        class="mt-1 truncate px-2 text-[10px] text-slate-500 dark:text-slate-400"
-        :title="sourceTree.key.replace('source::', '')"
-      >
-        {{ sourceTree.key.replace("source::", "") }}
-      </p>
     </section>
 
     <p

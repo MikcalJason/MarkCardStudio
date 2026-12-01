@@ -24,11 +24,13 @@ import PublishWorkspace from "./components/workspaces/PublishWorkspace.vue";
 import QrPreviewDialog from "./components/preview/QrPreviewDialog.vue";
 import SceneMockupDialog from "./components/mockup/SceneMockupDialog.vue";
 import ScenePickerDialog from "./components/mockup/ScenePickerDialog.vue";
+import SceneLibraryDialog from "./components/mockup/SceneLibraryDialog.vue";
 import SceneCalibrationDialog from "./components/mockup/SceneCalibrationDialog.vue";
 import StickerPickerDialog from "./components/StickerPickerDialog.vue";
 import { useAssetLibrary } from "./composables/useAssetLibrary";
 import { useCardExport } from "./composables/useCardExport";
 import { useGalleryScene } from "./composables/useGalleryScene";
+import { hydrateSceneLibrary, sceneCatalog } from "./composables/useSceneLibrary.js";
 import { usePublishBundle } from "./composables/usePublishBundle";
 import { usePublishHistory } from "./composables/usePublishHistory";
 import { usePublishPlan } from "./composables/usePublishPlan";
@@ -201,6 +203,9 @@ const galleryScene = useGalleryScene({
   platformRef: selectedPlatform,
   activeImageRef: activeGalleryImage,
 });
+// Custom scene photos are read from local storage after first paint; the picker
+// shows built-ins until they arrive, so startup never waits on disk.
+hydrateSceneLibrary().catch(() => {});
 setGallerySource(creationMode, currentWork, galleryScene.backdrops);
 
 function syncWorkNow() {
@@ -271,6 +276,10 @@ const settingsDialogOpen = ref(false);
 const publishDialogOpen = ref(false);
 const sceneMockupOpen = ref(false);
 const scenePickerOpen = ref(false);
+const sceneLibraryOpen = ref(false);
+watch(sceneCatalog, () => {
+  if (scenePickerOpen.value) galleryScene.ensurePreviews();
+});
 // Per-image corner correction: the gallery opens this for the image being
 // judged, so fixing one card never moves the rest of the gallery.
 const sceneCalibrationOpen = ref(false);
@@ -467,6 +476,25 @@ function handleScenePickerClear() {
 function handleScenePickerCalibrated() {
   galleryScene.refreshCalibration();
   galleryScene.ensurePreviews();
+}
+
+function openSceneLibrary() {
+  sceneLibraryOpen.value = true;
+}
+
+function closeSceneLibrary() {
+  sceneLibraryOpen.value = false;
+}
+
+// Scene management can delete the scene the gallery is currently built on. That
+// reference is cleared before previews refresh so the page returns to raw photos
+// instead of waiting for a composite that can never arrive.
+function handleSceneLibraryChanged(event = {}) {
+  if (event.type === "removed" && galleryLayout.value?.sceneId === event.sceneId) {
+    setGalleryLayout({ mode: "raw", background: "theme", sceneId: "" });
+  }
+  galleryScene.refreshCalibration();
+  if (scenePickerOpen.value) galleryScene.ensurePreviews();
 }
 
 // Corner corrections belong to one image: the gallery opens this for the card
@@ -850,12 +878,14 @@ async function ensureGalleryTints() {
 }
 
 function handleGalleryTitle(title) {
-  if (!title) return;
-  updateWork({ title });
+  const nextTitle = String(title ?? "").trim();
+  updateWork({ title: nextTitle });
   if (currentWork.value?.coverDesign) {
-    setCoverDesign({ ...currentWork.value.coverDesign, title });
+    setCoverDesign({ ...currentWork.value.coverDesign, title: nextTitle });
   }
-  setDocumentTitle(title);
+  // The Markdown heading cannot be emptied, but a gallery cover title can;
+  // leaving it untouched keeps the write document intact.
+  if (nextTitle) setDocumentTitle(nextTitle);
 }
 
 function handleCoverSave(design) {
@@ -1378,6 +1408,7 @@ onBeforeUnmount(() => {
       @close="handleSceneMockupClose"
       @folder-picked="exportPath = $event"
       @exported="exportMessage = $event"
+      @manage="openSceneLibrary"
     />
     <QrPreviewDialog
       :open="qrPanelOpen"
@@ -1406,6 +1437,13 @@ onBeforeUnmount(() => {
       @select="handleScenePickerSelect"
       @clear="handleScenePickerClear"
       @calibrated="handleScenePickerCalibrated"
+      @manage="openSceneLibrary"
+    />
+    <SceneLibraryDialog
+      :open="sceneLibraryOpen"
+      :card-src="creationMode === 'gallery' ? galleryScene.previewImage.value?.src || '' : ''"
+      @close="closeSceneLibrary"
+      @changed="handleSceneLibraryChanged"
     />
     <SceneCalibrationDialog
       :open="sceneCalibrationOpen"

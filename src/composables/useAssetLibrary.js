@@ -19,8 +19,12 @@ import {
 } from "../storage/assetRepository.js";
 
 const INDEX_SCHEMA_VERSION = 1;
-const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const ROOTS_KEY = "markcard_asset_roots_v1";
+const SCAN_CACHE_KEY = "markcard_asset_scan_cache_v1";
+// Per-root fingerprint cap: past this a rescan just re-imports instead of
+// carrying a cache entry per file for folders that big.
+const SCAN_CACHE_ROOT_LIMIT = 60_000;
 const RECENT_ROOTS_KEY = "markcard_asset_recent_roots_v1";
 const RECENT_ROOTS_LIMIT = 8;
 const SORT_KEY = "markcard_asset_sort_v1";
@@ -34,11 +38,10 @@ const SORT_OPTIONS = [
   "usage-desc",
   "usage-asc",
 ];
-const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
-// Files are read over IPC, hashed, thumbnailed and written back per image, so a
-// vault scan is latency- and CPU-bound per file. A small worker pool overlaps
-// those round-trips; the cap keeps only a handful of full data URLs in memory.
-const SCAN_CONCURRENCY = 4;
+// Each worker asks the native side to import one file (read, hash, store, and
+// thumbnail) and only gets metadata back. The pool overlaps that work; 6 keeps
+// a typical photo scan CPU-bound without letting peak decode memory climb.
+const SCAN_CONCURRENCY = 6;
 const DEFAULT_FILTERS = {
   kind: "all",
   source: "all",
@@ -73,6 +76,7 @@ function normalizeRoot(raw) {
     lastScanAt: typeof raw.lastScanAt === "string" ? raw.lastScanAt : "",
     imageCount: Number.isFinite(raw.imageCount) ? raw.imageCount : 0,
     missingCount: Number.isFinite(raw.missingCount) ? raw.missingCount : 0,
+    skipped: Number.isFinite(raw.skipped) ? raw.skipped : 0,
     truncated: Boolean(raw.truncated),
   };
 }
@@ -164,7 +168,14 @@ function commonDirPrefix(dirs) {
   return `${leading}${common.join("/")}`;
 }
 
-function buildSourceTree(assets) {
+// A scanned folder already lists its files in its own tree, so the source tree
+// only covers imports no mounted folder is showing: otherwise scanning one
+// vault adds a second, duplicate tree built from the same absolute paths.
+function coveredByMountedRoot(asset, mountedRootIds) {
+  return folderAssetPaths(asset).some((entry) => mountedRootIds.has(entry.rootId));
+}
+
+function buildSourceTree(assets, mountedRootIds = new Set()) {
   const nodes = new Map();
   const ensure = (dir) => {
     if (nodes.has(dir)) return nodes.get(dir);
@@ -188,6 +199,7 @@ function buildSourceTree(assets) {
     if (asset.deletedAt) continue;
     const dir = sourceDirOf(asset);
     if (dir === null) continue;
+    if (coveredByMountedRoot(asset, mountedRootIds)) continue;
     if (dir) dirs.push(dir);
     let cursor = dir;
     for (;;) {
@@ -233,6 +245,23 @@ function writeStoredRoots(list, key = ROOTS_KEY) {
     localStorage.setItem(key, JSON.stringify(list));
   } catch {
     // Only the mounted-folder list is lost when storage is unavailable.
+  }
+}
+
+function readScanCache() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SCAN_CACHE_KEY) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeScanCache(cache) {
+  try {
+    localStorage.setItem(SCAN_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // The cache only shortens rescans; losing it never loses library data.
   }
 }
 
@@ -414,6 +443,12 @@ export function useAssetLibrary() {
   const activeAssets = computed(() => assets.value.filter((asset) => !asset.deletedAt));
   const trashedAssets = computed(() => assets.value.filter((asset) => asset.deletedAt));
 
+  // Roots that actually render a tree (they have a path) own the files they
+  // scanned; a path-less root cannot show them anywhere, so it owns nothing.
+  const mountedRootIds = computed(
+    () => new Set(roots.value.filter((root) => root.path).map((root) => root.rootId)),
+  );
+
   const filteredAssets = computed(() => {
     const keyword = query.value.trim().toLowerCase();
     const folder = splitFolderKey(filters.folder);
@@ -430,6 +465,9 @@ export function useAssetLibrary() {
       if (smart === "unfiled" && (folderAssetPaths(asset).length || sourceDirOf(asset) !== null)) return false;
       if (smart === "missing" && !everyFolderMissing(asset)) return false;
       if (!smart && folder?.rootId === "source") {
+        // Matches the source tree's own rule: a file the mounted trees already
+        // list is not a source-tree import, so it must not leak into this view.
+        if (coveredByMountedRoot(asset, mountedRootIds.value)) return false;
         const dir = sourceDirOf(asset);
         if (dir === null) return false;
         if (folder.dir && dir !== folder.dir && !dir.startsWith(`${folder.dir}/`)) return false;
@@ -486,7 +524,7 @@ export function useAssetLibrary() {
       .map((root) => ({ root, node: buildRootTree(root, assets.value) })),
   );
 
-  const sourceTree = computed(() => buildSourceTree(assets.value));
+  const sourceTree = computed(() => buildSourceTree(assets.value, mountedRootIds.value));
 
   const selectedAssets = computed(() =>
     selectedIds.value
@@ -718,7 +756,7 @@ export function useAssetLibrary() {
     }
     const bytes = dataUrlByteLength(dataUrl);
     if (!bytes || bytes > MAX_IMPORT_BYTES) {
-      throw new Error("Images must be between 1 byte and 25 MB");
+      throw new Error("Images must be between 1 byte and 50 MB");
     }
 
     const hash = await sha256DataUrl(dataUrl);
@@ -845,6 +883,38 @@ export function useAssetLibrary() {
     return { asset, duplicate: false };
   }
 
+  // Mirrors `createAssetFromDataUrl` for files the native side already hashed,
+  // stored, and thumbnailed. No data URL ever exists here, so bulk scans keep a
+  // flat memory footprint no matter how many images the folder holds.
+  function createAssetFromImportedFile(imported, { fileName, mediaType, sourcePath, folder }) {
+    const resolvedMediaType = mediaType || imported.mediaType || mediaTypeFromFileName(fileName) || "image/png";
+    const asset = normalizeAsset({
+      assetId: imported.assetId,
+      kind: "image",
+      fileName,
+      name: fileNameWithoutExtension(fileName),
+      mediaType: resolvedMediaType,
+      format: formatFromMediaType(resolvedMediaType),
+      bytes: Number(imported.bytes) || 0,
+      width: Number(imported.width) || 0,
+      height: Number(imported.height) || 0,
+      source: { kind: "import", fileName, sourcePath, derivedFrom: "" },
+      rights: { license: "unknown" },
+      ai: { generated: false },
+      tags: [],
+      alt: fileNameWithoutExtension(fileName),
+      usage: [],
+      projectPaths: [],
+      folders: folder ? [normalizeFolderEntry({ ...folder })].filter(Boolean) : [],
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      deletedAt: null,
+    });
+    asset.path = imported.path || "";
+    asset.thumbPath = imported.thumbPath || "";
+    return asset;
+  }
+
   function commitScanBuffer() {
     if (!scanBuffer) return;
     if (scanBuffer.length) assets.value = [...scanBuffer, ...assets.value];
@@ -853,9 +923,9 @@ export function useAssetLibrary() {
     scanBuffer.length = 0;
   }
 
-  function attachFolder(assetId, folder) {
+  function attachFolder(assetId, folder, target = null) {
     const entry = normalizeFolderEntry(folder);
-    const asset = findAsset(assetId);
+    const asset = target || findAsset(assetId);
     if (!entry || !asset) return null;
     const exists = folderAssetPaths(asset).some(
       (item) => item.rootId === entry.rootId && item.relativePath === entry.relativePath,
@@ -1016,6 +1086,7 @@ export function useAssetLibrary() {
       lastScanAt: "",
       imageCount: 0,
       missingCount: 0,
+      skipped: 0,
       truncated: false,
     };
     let added = 0;
@@ -1032,6 +1103,7 @@ export function useAssetLibrary() {
       const images = Array.isArray(scanned?.images) ? scanned.images : [];
       const scanAt = nowIso();
       root.truncated = Boolean(scanned?.truncated);
+      root.skipped = Number(scanned?.skipped) || 0;
       scanProgress.value = { active: true, label: root.label, current: 0, total: images.length };
       scanBuffer = [];
 
@@ -1040,6 +1112,17 @@ export function useAssetLibrary() {
       let cursor = 0;
       let processed = 0;
       let lastProgressAt = 0;
+      // Dedupe by id in O(1): a rescan asks about every file it just listed, and
+      // scanning the whole library per file is what made large folders crawl.
+      const knownById = new Map(assets.value.map((asset) => [asset.assetId, asset]));
+      // Rescans re-walk the same files, so an unchanged (size, mtime) pair can
+      // reuse the asset already in the library: no read, no hash, no decode.
+      const scanCache = readScanCache();
+      const cachedEntries =
+        scanCache[root.rootId] && typeof scanCache[root.rootId] === "object"
+          ? scanCache[root.rootId]
+          : {};
+      const nextCache = {};
 
       // Progress is a reactive object rebuilt per file; throttle it so a large
       // vault does not churn filters, stats, and the folder tree on every image.
@@ -1055,32 +1138,55 @@ export function useAssetLibrary() {
           const index = cursor;
           cursor += 1;
           const image = images[index];
+          const folderEntry = {
+            rootId: root.rootId,
+            relativePath: image.relativePath,
+            absolutePath: image.absolutePath,
+            lastSeenAt: scanAt,
+          };
           try {
-            const resolved = await invoke("resolve_local_image", {
-              path: image.absolutePath,
-              basePath: null,
-            });
-            if (!resolved?.dataUrl) {
-              failed += 1;
+            const fingerprint = cachedEntries[image.relativePath];
+            const unchanged =
+              fingerprint &&
+              Number(image.modifiedMs) > 0 &&
+              Number(fingerprint.s) === Number(image.bytes) &&
+              Number(fingerprint.t) === Number(image.modifiedMs) &&
+              fingerprint.id
+                ? knownById.get(fingerprint.id)
+                : null;
+            if (unchanged) {
+              attachFolder(unchanged.assetId, folderEntry, unchanged);
+              nextCache[image.relativePath] = fingerprint;
+              duplicates += 1;
             } else {
-              const result = await importFromDataUrl({
-                dataUrl: resolved.dataUrl,
-                fileName: image.fileName || resolved.fileName || "image",
-                mediaType: image.mediaType || resolved.mediaType || "",
-                sourceKind: "import",
-                sourcePath: image.absolutePath,
-                folder: {
-                  rootId: root.rootId,
-                  relativePath: image.relativePath,
-                  absolutePath: image.absolutePath,
-                  lastSeenAt: scanAt,
-                },
-                skipPersist: true,
-                skipSourceCache: true,
-              });
-              if (result.duplicate) duplicates += 1;
-              else if (result.asset) added += 1;
-              else failed += 1;
+              // Hashing, storage, and the thumbnail all happen natively; the
+              // webview only receives a few hundred bytes of metadata per file.
+              const imported = await invoke("import_scanned_asset", { path: image.absolutePath });
+              if (!imported?.assetId) {
+                failed += 1;
+              } else {
+                nextCache[image.relativePath] = {
+                  s: Number(image.bytes) || 0,
+                  t: Number(image.modifiedMs) || 0,
+                  id: imported.assetId,
+                };
+                const existing = knownById.get(imported.assetId);
+                if (existing) {
+                  attachFolder(imported.assetId, folderEntry, existing);
+                  duplicates += 1;
+                } else {
+                  const asset = createAssetFromImportedFile(imported, {
+                    fileName: image.fileName || imported.fileName || "image",
+                    mediaType: image.mediaType || imported.mediaType || "",
+                    sourcePath: image.absolutePath,
+                    folder: folderEntry,
+                  });
+                  if (scanBuffer) scanBuffer.push(asset);
+                  else assets.value = [asset, ...assets.value];
+                  knownById.set(asset.assetId, asset);
+                  added += 1;
+                }
+              }
             }
           } catch {
             failed += 1;
@@ -1102,6 +1208,14 @@ export function useAssetLibrary() {
       commitScanBuffer();
       const seen = new Set(images.map((image) => String(image.relativePath).toLowerCase()));
       applyFolderRefresh(root.rootId, scanAt, seen);
+      // Only fingerprints this walk actually saw are kept, so a renamed or
+      // deleted file never short-circuits a later scan.
+      if (Object.keys(nextCache).length <= SCAN_CACHE_ROOT_LIMIT) {
+        scanCache[root.rootId] = nextCache;
+      } else {
+        delete scanCache[root.rootId];
+      }
+      writeScanCache(scanCache);
 
       root.imageCount = images.length;
       root.missingCount = missingUnderRoot(root.rootId);
@@ -1115,6 +1229,7 @@ export function useAssetLibrary() {
         duplicates,
         failed,
         missing: root.missingCount,
+        skipped: root.skipped,
       });
     } catch (err) {
       error.value = err?.message || String(err);
@@ -1169,28 +1284,6 @@ export function useAssetLibrary() {
       return null;
     }
   }
-
-  async function rescanAllRoots() {
-    const summary = { added: 0, duplicates: 0, failed: 0, scanned: 0 };
-    for (const root of roots.value.filter((item) => item.path)) {
-      const result = await runFolderScan(root.path, root);
-      if (!result) continue;
-      summary.scanned += 1;
-      summary.added += result.added;
-      summary.duplicates += result.duplicates;
-      summary.failed += result.failed;
-    }
-    return summary;
-  }
-
-  const staleRoots = computed(() =>
-    roots.value.filter((root) => {
-      if (!root.path) return false;
-      if (root.missingCount) return true;
-      const last = Date.parse(root.lastScanAt);
-      return !Number.isFinite(last) || Date.now() - last > STALE_AFTER_MS;
-    }),
-  );
 
   // A detached scan folder would otherwise only come back through the native
   // picker, so scanned roots stay listed for a one-click re-import.
@@ -1612,11 +1705,9 @@ export function useAssetLibrary() {
     recentRoots,
     folderTree,
     sourceTree,
-    staleRoots,
     scanProgress,
     scanFolder,
     rescanRoot,
-    rescanAllRoots,
     relocateRoot,
     remountRoot,
     forgetRoot,
