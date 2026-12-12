@@ -6,7 +6,6 @@ import { loadImage } from "../../utils/imageFiles.js";
 import {
   IMAGE_EDIT_RATIOS,
   IMAGE_FILTERS,
-  getImageFilterCss,
   imageEditedDataUrl,
   renderEditedImage,
 } from "../../utils/imageEditor.js";
@@ -43,7 +42,6 @@ const focal = ref({ x: 0.5, y: 0.5 });
 const filter = ref("none");
 let loadVersion = 0;
 
-const filterCss = computed(() => getImageFilterCss(filter.value));
 const sourceDimensions = computed(() => {
   const image = imageElement.value;
   return image ? `${image.naturalWidth} × ${image.naturalHeight}` : "";

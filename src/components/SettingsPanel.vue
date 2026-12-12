@@ -1,5 +1,4 @@
 <script setup>
-import AppIcon from "./AppIcon.vue";
 import SettingsBackground from "./settings/SettingsBackground.vue";
 import SettingsExport from "./settings/SettingsExport.vue";
 import SettingsHeaderFooter from "./settings/SettingsHeaderFooter.vue";
@@ -68,6 +67,11 @@ defineProps({
   customHeight: {
     type: Number,
     default: 1600,
+  },
+  // Gallery mode adds the 原图尺寸 platform, which needs a source photo.
+  creationMode: {
+    type: String,
+    default: "write",
   },
   paginationMode: {
     type: String,
@@ -184,6 +188,7 @@ defineEmits([
   "update:showBottomLeft",
   "update:showBottomRight",
   "export-to-library",
+  "open-grid-export",
 ]);
 </script>
 
@@ -216,6 +221,7 @@ defineEmits([
             :selected-platform="selectedPlatform"
             :custom-width="customWidth"
             :custom-height="customHeight"
+            :creation-mode="creationMode"
             @select-platform="$emit('select-platform', $event)"
             @set-custom-width="$emit('set-custom-width', $event)"
             @set-custom-height="$emit('set-custom-height', $event)"
@@ -268,8 +274,6 @@ defineEmits([
         <div v-else-if="activeTab === '标头'">
           <SettingsHeaderFooter
             :active-page="activePage"
-            :active-page-index="activePageIndex"
-            :pages-length="pagesLength"
             :show-page-number="showPageNumber"
             :show-top-left="showTopLeft"
             :show-top-right="showTopRight"
@@ -301,6 +305,7 @@ defineEmits([
       @set-scale="$emit('set-scale', $event)"
       @set-export-path="$emit('set-export-path', $event)"
       @export-to-library="$emit('export-to-library')"
+      @open-grid-export="$emit('open-grid-export')"
     />
   </aside>
 </template>

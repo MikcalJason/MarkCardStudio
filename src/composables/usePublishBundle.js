@@ -17,12 +17,6 @@ function isTauriRuntime() {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 }
 
-function jpegQualityForScale(scale) {
-  if (scale === 1) return 0.8;
-  if (scale === 3) return 0.95;
-  return 0.9;
-}
-
 function encodeTextBase64(text) {
   const bytes = new TextEncoder().encode(String(text || ""));
   let binary = "";
@@ -216,17 +210,20 @@ export function usePublishBundle({
     const list = pages?.value || [];
     const ext = String(plan.options.format).toUpperCase() === "JPG" ? "jpg" : "png";
     const maxBytes = getPublishChannel(plan.channelId)?.media?.maxBytes || 0;
-    const quality = jpegQualityForScale(plan.options.scale);
     const renderContext = {
       width: plan.canvas.width,
       height: plan.canvas.height,
       themeClass: themeClass?.value || "theme-swiss-grid",
-      transparent: Boolean(transparentBackground?.value),
+      // A published card must sit on a solid backdrop; transparency only makes
+      // sense for a local bundle the user may reuse outside a feed.
+      transparent:
+        channel.mode === "bundle" ? Boolean(transparentBackground?.value) : false,
       backgroundColor: backgroundColor?.value || "#69eacb",
       backgroundType: backgroundType?.value || "gradient",
       backgroundValue: backgroundValue?.value || "",
       format: plan.options.format,
-      quality,
+      // PNG ignores this; kept explicit so nobody reintroduces a lossy encode.
+      quality: 1,
       // Document order, matching the export and the scan preview: the bundle may
       // reorder pages for a channel, but the printed number belongs to the doc.
       totalPages: list.length,

@@ -67,11 +67,3 @@ export function removePublishRecord(id) {
   return next;
 }
 
-export function findPublishRecord({ channelId = "", contentHash = "" } = {}) {
-  if (!channelId || !contentHash) return null;
-  return (
-    readPublishHistory().find(
-      (record) => record.channelId === channelId && record.contentHash === contentHash,
-    ) || null
-  );
-}

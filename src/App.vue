@@ -15,6 +15,7 @@ import AssetsWorkspace from "./components/workspaces/AssetsWorkspace.vue";
 import CoverStudioDialog from "./components/cover/CoverStudioDialog.vue";
 import CreationModePlaceholder from "./components/CreationModePlaceholder.vue";
 import GallerySequencePanel from "./components/gallery/GallerySequencePanel.vue";
+import GridExportDialog from "./components/GridExportDialog.vue";
 import InspectorPanel from "./components/InspectorPanel.vue";
 import MarkdownEditor from "./components/MarkdownEditor.vue";
 import OpsWorkspace from "./components/workspaces/OpsWorkspace.vue";
@@ -39,6 +40,8 @@ import { useUpdater } from "./composables/useUpdater";
 import { useQrPreview } from "./composables/useQrPreview";
 import { useWork } from "./composables/useWork";
 import { createTint } from "./utils/imageTint.js";
+import { readImageDimensions } from "./utils/imageFiles.js";
+import { isOriginalSizePlatform, originalPageSize, resolvePagePlatform } from "./utils/pageCanvas.js";
 import { useWorkspaceUi } from "./composables/useWorkspaceUi";
 import { useAppPreferences } from "./i18n/index.js";
 import { getThemeByName } from "./config/themes.js";
@@ -74,6 +77,7 @@ const {
   solidBackground,
   backgroundColor,
   exportPath,
+  openExportFolderPicker,
   zoom,
   activeTab,
   customWidth,
@@ -89,7 +93,6 @@ const {
   wordCount,
   platforms,
   selectedPlatform,
-  canvasRatio,
   canvasSizeLabel,
   selectedThemeClass,
   canGoPrevious,
@@ -115,7 +118,6 @@ const {
   createNewDocument,
   setDocumentTitle,
   addPageTemplate,
-  deletePage,
   movePage,
   selectPage,
   nextPage,
@@ -274,9 +276,11 @@ watch(
 const previewPanelRef = ref(null);
 const settingsDialogOpen = ref(false);
 const publishDialogOpen = ref(false);
+const gridExportOpen = ref(false);
 const sceneMockupOpen = ref(false);
 const scenePickerOpen = ref(false);
 const sceneLibraryOpen = ref(false);
+const sceneLibraryStartInAdd = ref(false);
 watch(sceneCatalog, () => {
   if (scenePickerOpen.value) galleryScene.ensurePreviews();
 });
@@ -317,6 +321,8 @@ async function ensurePagesReadyForExport() {
   if (creationMode.value === "gallery") {
     await assetLibrary.init();
     await hydrateImages((assetId) => assetLibrary.getAssetDataUrl(assetId), { retry: 3 });
+    // 原图尺寸 renders from these numbers; an old work must not export 3:4.
+    backfillGalleryImageSizes();
   }
   await galleryScene.ensureReady();
   await nextTick();
@@ -329,7 +335,7 @@ async function ensurePagesReadyForExport() {
   }
 }
 
-const { exportCurrentPage, exportToAssetLibrary, exportAction } = useCardExport({
+const { exportCurrentPage, exportGridImages, exportToAssetLibrary, exportAction } = useCardExport({
   activePageIndex,
   pages,
   sourcePath,
@@ -397,26 +403,39 @@ function openPublishDialog() {
 }
 
 // Shared per-page render options for every "real card pixels" consumer
-// (scene mockups, scan-to-preview). It must keep matching renderPageToImage.
-const cardRenderOptions = computed(() => ({
-  width: selectedPlatform.value?.width || 1080,
-  height: selectedPlatform.value?.height || 1440,
-  themeClass: selectedThemeClass.value,
-  transparent: transparentBackground.value,
-  backgroundColor: backgroundColor.value,
-  backgroundType: backgroundType.value,
-  backgroundValue: backgroundValue.value,
-  showTopLeft: showTopLeft.value,
-  showTopRight: showTopRight.value,
-  showPageNumber: showPageNumber.value,
-  showBottomLeft: showBottomLeft.value,
-  showBottomRight: showBottomRight.value,
-  // Same scale→quality mapping the exporter uses, so the phone sees the bytes
-  // the export would write instead of renderPageToImage's default.
-  quality: scale.value === 1 ? 0.8 : scale.value === 3 ? 0.95 : 0.9,
-  customFontFamily: customFontFamily.value,
-  customFontEmbedCss: customFontEmbedCss.value,
-}));
+// (scene mockups, scan-to-preview). It must keep matching renderPageToImage,
+// including the 原图尺寸 canvas the gallery page is rendered at.
+const cardRenderOptions = computed(() => {
+  const pagePlatform = resolvePagePlatform(selectedPlatform.value, selectedPage.value);
+  return {
+    width: pagePlatform?.width || 1080,
+    height: pagePlatform?.height || 1440,
+    themeClass: selectedThemeClass.value,
+    transparent: transparentBackground.value,
+    backgroundColor: backgroundColor.value,
+    backgroundType: backgroundType.value,
+    backgroundValue: backgroundValue.value,
+    showTopLeft: showTopLeft.value,
+    showTopRight: showTopRight.value,
+    showPageNumber: showPageNumber.value,
+    showBottomLeft: showBottomLeft.value,
+    showBottomRight: showBottomRight.value,
+    // Same scale→quality mapping the exporter uses, so the phone sees the bytes
+    // the export would write instead of renderPageToImage's default.
+    quality: scale.value === 1 ? 0.8 : scale.value === 3 ? 0.95 : 0.9,
+    customFontFamily: customFontFamily.value,
+    customFontEmbedCss: customFontEmbedCss.value,
+  };
+});
+
+// 原图尺寸 gives every gallery page its own canvas, so the status bar reports
+// the page on screen instead of the preset's fallback numbers.
+const statusCanvasLabel = computed(() => {
+  if (!isOriginalSizePlatform(selectedPlatform.value)) return canvasSizeLabel.value;
+  if (!originalPageSize(selectedPage.value)) return t("publish.platforms.原图尺寸.name");
+  const pagePlatform = resolvePagePlatform(selectedPlatform.value, selectedPage.value);
+  return `${pagePlatform.width} x ${pagePlatform.height}`;
+});
 
 const qrPreview = useQrPreview({
   pages,
@@ -478,19 +497,24 @@ function handleScenePickerCalibrated() {
   galleryScene.ensurePreviews();
 }
 
-function openSceneLibrary() {
+// `options.add` comes from the picker's upload action: open the library with the
+// add form already expanded instead of making "add scene" a second click.
+function openSceneLibrary(options = {}) {
+  sceneLibraryStartInAdd.value = options?.add === true;
   sceneLibraryOpen.value = true;
 }
 
 function closeSceneLibrary() {
   sceneLibraryOpen.value = false;
+  sceneLibraryStartInAdd.value = false;
 }
 
 // Scene management can delete the scene the gallery is currently built on. That
 // reference is cleared before previews refresh so the page returns to raw photos
 // instead of waiting for a composite that can never arrive.
 function handleSceneLibraryChanged(event = {}) {
-  if (event.type === "removed" && galleryLayout.value?.sceneId === event.sceneId) {
+  const sceneGone = event.type === "removed" || event.type === "purged";
+  if (sceneGone && galleryLayout.value?.sceneId === event.sceneId) {
     setGalleryLayout({ mode: "raw", background: "theme", sceneId: "" });
   }
   galleryScene.refreshCalibration();
@@ -596,10 +620,6 @@ function toggleDarkMode() {
   setAppearancePreference(isDarkMode.value ? "light" : "dark");
 }
 
-function selectPlatform(name) {
-  selectedPlatformName.value = name;
-}
-
 function openAssetManager() {
   assetPickerMode.value = false;
   openAssetLibrary();
@@ -619,6 +639,30 @@ function closeAssetDialog() {
 function handleSelectCreationMode(mode) {
   setCreationMode(mode);
   scheduleWorkSync();
+}
+
+// The preset a write-mode document should fall back to when the gallery-only
+// 原图尺寸 is released, so switching modes keeps the user's real platform.
+let lastFramePlatformName =
+  selectedPlatformName.value && !isOriginalSizePlatform(selectedPlatform.value)
+    ? selectedPlatformName.value
+    : "小红书";
+
+// 原图尺寸 only exists in the gallery, so entering the gallery syncs the source
+// sizes the preset needs, and leaving it releases the now-hidden selection.
+watch(creationMode, (mode) => {
+  if (mode === "gallery") {
+    backfillGalleryImageSizes();
+    return;
+  }
+  if (isOriginalSizePlatform(selectedPlatform.value)) {
+    selectedPlatformName.value = lastFramePlatformName;
+  }
+});
+
+// A restored setting can carry the gallery-only preset into the write mode.
+if (creationMode.value !== "gallery" && isOriginalSizePlatform(selectedPlatform.value)) {
+  selectedPlatformName.value = lastFramePlatformName;
 }
 
 function handleNewDocument() {
@@ -688,17 +732,42 @@ function galleryAssetName(assetId) {
   return asset?.name || asset?.fileName || "";
 }
 
+// The 原图尺寸 canvas needs each photo's pixel size. Images added before that
+// field existed (and works restored from storage) are backfilled from the asset
+// library, so switching the preset never silently falls back to 3:4.
+function backfillGalleryImageSizes() {
+  const work = currentWork.value;
+  if (!work?.images?.length) return;
+  for (const image of work.images) {
+    if (image.width > 0 && image.height > 0) continue;
+    const asset = assetLibrary.getAsset(image.assetId);
+    if (!asset?.width || !asset?.height) continue;
+    updateImage(image.id, { width: asset.width, height: asset.height });
+  }
+}
+
 async function addGalleryAssets(assets = []) {
   if (!currentWork.value) return;
   let added = 0;
   for (const asset of assets) {
     if (!asset?.assetId) continue;
     const src = await assetLibrary.getAssetDataUrl(asset.assetId);
+    // The index usually knows the size; a source that was imported without it
+    // is measured here so 原图尺寸 still has a real canvas.
+    let width = Number(asset.width) || 0;
+    let height = Number(asset.height) || 0;
+    if ((!width || !height) && src) {
+      const measured = await readImageDimensions(src).catch(() => null);
+      width = measured?.width || 0;
+      height = measured?.height || 0;
+    }
     const image = addImage({
       assetId: asset.assetId,
       src,
       alt: asset.alt || "",
       caption: "",
+      width,
+      height,
     });
     if (image) {
       added += 1;
@@ -715,6 +784,7 @@ async function addGalleryAssets(assets = []) {
     }
   }
   if (added) {
+    backfillGalleryImageSizes();
     selectPage(
       Math.max(0, galleryCoverPageOffset() + currentWork.value.images.length - 1),
     );
@@ -789,15 +859,6 @@ function handleClearGalleryImages() {
   }
   clearImages();
   selectPage(0);
-}
-
-function handleDeletePage(index) {
-  if (creationMode.value === "gallery") {
-    const image = currentWork.value?.images[index - galleryCoverPageOffset()];
-    if (image) handleRemoveGalleryImage(image);
-    return;
-  }
-  deletePage(index);
 }
 
 function handleMovePage({ fromIndex, toIndex }) {
@@ -955,10 +1016,16 @@ const inspectorProps = computed(() => ({
 const inspectorEvents = {
   export: exportCurrentPage,
   "export-to-library": exportToAssetLibrary,
+  "open-grid-export": () => {
+    gridExportOpen.value = true;
+  },
   "select-format": (value) => {
     selectedFormat.value = value;
   },
   "select-platform": (value) => {
+    // Keep the last framed platform so leaving 原图尺寸 restores it.
+    const preset = platforms.find((platform) => platform.name === value);
+    if (preset && !preset.original) lastFramePlatformName = value;
     selectedPlatformName.value = value;
   },
   "set-active-tab": (value) => {
@@ -1233,7 +1300,7 @@ onBeforeUnmount(() => {
       <template v-if="creationMode !== 'poster'">
         <PreviewPanel ref="previewPanelRef" class="min-h-0 min-w-0" :active-page="selectedPage"
           :active-page-index="activePageIndex" :can-go-next="canGoNext" :can-go-previous="canGoPrevious"
-          :canvas-ratio="canvasRatio" :selected-platform="selectedPlatform" :pages="pages" :selected-theme-class="selectedThemeClass" :zoom="zoom"
+          :selected-platform="selectedPlatform" :pages="pages" :selected-theme-class="selectedThemeClass" :zoom="zoom"
           :transparent-background="transparentBackground" :background-color="backgroundColor"
           :background-type="backgroundType" :background-value="backgroundValue"
           :show-page-number="showPageNumber"
@@ -1242,7 +1309,7 @@ onBeforeUnmount(() => {
           :show-bottom-left="showBottomLeft"
           :show-bottom-right="showBottomRight"
           :custom-font-family="customFontFamily"
-          @add-page="handleAddPage" @delete-page="handleDeletePage" @move-page="handleMovePage" @next-page="nextPage"
+          @add-page="handleAddPage" @next-page="nextPage"
           @previous-page="previousPage" @select-page="selectPage" @set-zoom="setZoom"
           @move-overlay-item="handleOverlayMove" />
 
@@ -1286,7 +1353,6 @@ onBeforeUnmount(() => {
         :is-tauri="runtimeIsTauri"
         @quick-publish="openPublishDialog"
         @select-channel="publishPlan.selectChannel"
-        @goto-create="backToCreation"
         @apply-action="handlePublishAction"
       />
       <AssetsWorkspace
@@ -1441,6 +1507,7 @@ onBeforeUnmount(() => {
     />
     <SceneLibraryDialog
       :open="sceneLibraryOpen"
+      :start-in-add="sceneLibraryStartInAdd"
       :card-src="creationMode === 'gallery' ? galleryScene.previewImage.value?.src || '' : ''"
       @close="closeSceneLibrary"
       @changed="handleSceneLibraryChanged"
@@ -1453,9 +1520,21 @@ onBeforeUnmount(() => {
       @saved="handleImageCalibrationSaved"
       @close="handleImageCalibrationClose"
     />
+    <GridExportDialog
+      :open="gridExportOpen"
+      :pages-length="pages.length"
+      :platform="selectedPlatform"
+      :export-path="exportPath"
+      :is-exporting="isExporting"
+      :export-action="exportAction"
+      :export-message="exportMessage"
+      @close="gridExportOpen = false"
+      @choose-folder="openExportFolderPicker"
+      @export="exportGridImages"
+    />
     <AppUpdateDialog />
     <AppStatusbar
-      :canvas-size-label="canvasSizeLabel"
+      :canvas-size-label="statusCanvasLabel"
       :pages-length="pages.length"
       :asset-count="assetLibrary.activeAssets.value.length"
       :auto-save-status="autoSaveStatus"

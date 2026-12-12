@@ -15,7 +15,9 @@ export const PUBLISH_CHANNELS = [
       body: { min: 0, max: 1000 },
       tags: { max: 10 },
     },
-    media: { format: "JPG", maxBytes: 10 * 1024 * 1024, minSide: 320 },
+    // Publish output is fixed to lossless PNG for every channel (see
+    // usePublishPlan); this field only documents what the channel accepts.
+    media: { format: "PNG", maxBytes: 10 * 1024 * 1024, minSide: 320 },
     capabilities: { draft: true, publish: true, schedule: false, tags: true, cover: true },
     externalUrl: "https://mp.weixin.qq.com/",
   },
@@ -32,7 +34,7 @@ export const PUBLISH_CHANNELS = [
       body: { min: 0, max: 1000 },
       tags: { max: 10 },
     },
-    media: { format: "JPG", maxBytes: 32 * 1024 * 1024, minSide: 720 },
+    media: { format: "PNG", maxBytes: 32 * 1024 * 1024, minSide: 720 },
     capabilities: { draft: false, publish: false, schedule: false, tags: true, cover: true },
     externalUrl: "https://creator.xiaohongshu.com/publish/publish?from=tab_switch&target=image",
     // The fill extension only runs in Chrome, so this page must open there to be useful.

@@ -8,14 +8,6 @@ const props = defineProps({
     type: Object,
     default: () => ({}),
   },
-  activePageIndex: {
-    type: Number,
-    required: true,
-  },
-  pagesLength: {
-    type: Number,
-    required: true,
-  },
   showTopLeft: {
     type: Boolean,
     default: true,

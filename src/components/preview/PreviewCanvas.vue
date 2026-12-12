@@ -1,15 +1,12 @@
 <script setup>
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../AppIcon.vue";
 import CardArtwork from "./CardArtwork.vue";
 import PreviewArtworkCard from "./PreviewArtworkCard.vue";
+import { resolvePagePlatform } from "../../utils/pageCanvas.js";
 
 const props = defineProps({
-  canvasRatio: {
-    type: String,
-    required: true,
-  },
   selectedPlatform: {
     type: Object,
     default: () => ({ name: "小红书", width: 1080, height: 1440, ratio: "3:4" }),
@@ -80,15 +77,22 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["next-page", "previous-page", "select-page", "set-view-mode", "move-overlay-item"]);
+const emit = defineEmits(["select-page", "set-view-mode", "move-overlay-item"]);
 
 const artworkCardRef = ref(null);
 const isFullscreen = ref(false);
 const { t } = useI18n();
 
-const overviewGeometry = computed(() => {
-  const width = Number(props.selectedPlatform?.width) || 1080;
-  const height = Number(props.selectedPlatform?.height) || 1440;
+// 原图尺寸 makes every gallery tile its own shape, so the overview measures each
+// page instead of using one shared geometry.
+function pagePlatformFor(page) {
+  return resolvePagePlatform(props.selectedPlatform, page);
+}
+
+function overviewGeometryFor(page) {
+  const platform = pagePlatformFor(page);
+  const width = Number(platform?.width) || 1080;
+  const height = Number(platform?.height) || 1440;
   const designWidth = width > height ? 640 : 450;
   const designHeight = Math.max(1, Math.round(designWidth * (height / width)));
   const displayWidth = 180;
@@ -98,7 +102,7 @@ const overviewGeometry = computed(() => {
     displayHeight: Math.round(designHeight * scale),
     scale,
   };
-});
+}
 
 defineExpose({
   getCanvasElement: () => artworkCardRef.value?.getCanvasElement?.(),
@@ -118,7 +122,6 @@ defineExpose({
         :active-page="activePage"
         :active-page-index="activePageIndex"
         :pages-length="pages.length"
-        :canvas-ratio="canvasRatio"
         :selected-platform="selectedPlatform"
         :selected-theme-class="selectedThemeClass"
         auto-fit
@@ -147,20 +150,23 @@ defineExpose({
           :key="index"
           class="group/gridcard relative shrink-0 overflow-hidden rounded-xl transition-all duration-200 cursor-pointer"
           :class="index === activePageIndex ? 'ring-3 ring-blue-500 shadow-xl scale-102' : 'hover:shadow-lg hover:scale-101 border border-slate-200/60 dark:border-slate-800'"
-          :style="{ width: `${overviewGeometry.displayWidth}px`, height: `${overviewGeometry.displayHeight}px` }"
+          :style="{
+            width: `${overviewGeometryFor(page).displayWidth}px`,
+            height: `${overviewGeometryFor(page).displayHeight}px`,
+          }"
           :title="t('preview.single')"
           @click="$emit('select-page', index)"
           @dblclick="$emit('select-page', index); $emit('set-view-mode', 'single')"
         >
           <div
             class="pointer-events-none absolute left-0 top-0 origin-top-left"
-            :style="{ transform: `scale(${overviewGeometry.scale})` }"
+            :style="{ transform: `scale(${overviewGeometryFor(page).scale})` }"
           >
             <CardArtwork
               :page="page"
               :page-index="index"
               :pages-length="pages.length"
-              :selected-platform="selectedPlatform"
+              :selected-platform="pagePlatformFor(page)"
               :selected-theme-class="selectedThemeClass"
               :transparent-background="transparentBackground"
               :background-color="backgroundColor"
@@ -200,7 +206,6 @@ defineExpose({
             :active-page="activePage"
             :active-page-index="activePageIndex"
             :pages-length="pages.length"
-            :canvas-ratio="canvasRatio"
             :selected-platform="selectedPlatform"
             :selected-theme-class="selectedThemeClass"
             :zoom="90"

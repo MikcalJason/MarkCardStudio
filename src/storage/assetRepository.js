@@ -81,8 +81,3 @@ export function deleteBrowserAsset(assetId) {
   });
 }
 
-export function clearBrowserAssets() {
-  return runTransaction("readwrite", (store) => {
-    store.clear();
-  });
-}

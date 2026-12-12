@@ -550,11 +550,6 @@ export function useAssetLibrary() {
     return assets.value.find((asset) => asset.assetId === assetId) || null;
   }
 
-  function matchesCurrentView(asset) {
-    if (!asset) return false;
-    return filteredAssets.value.some((item) => item.assetId === asset.assetId);
-  }
-
   function rememberThumb(assetId, url) {
     if (url) thumbCache.set(assetId, url);
     return url;

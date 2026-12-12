@@ -11,8 +11,10 @@ import {
   customSceneList,
   deleteCustomScene,
   hydrateSceneLibrary,
+  purgeBuiltInScene,
   removeBuiltInScene,
   restoreBuiltInScene,
+  sceneIsPurged,
   sceneIsRemoved,
   sceneLabel,
 } from "../../composables/useSceneLibrary.js";
@@ -30,6 +32,13 @@ const props = defineProps({
     type: String,
     default: "",
   },
+  // The picker's "upload scene photo" action opens this dialog with the add
+  // form already expanded, so the user does not have to find the manage entry
+  // and press "add scene" as a second step.
+  startInAdd: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 const emit = defineEmits(["close", "changed"]);
@@ -41,7 +50,9 @@ const activeBuiltInScenes = computed(() =>
   builtInScenes.filter((scene) => !sceneIsRemoved(scene.id)),
 );
 const removedBuiltInScenes = computed(() =>
-  builtInScenes.filter((scene) => sceneIsRemoved(scene.id)),
+  builtInScenes.filter(
+    (scene) => sceneIsRemoved(scene.id) && !sceneIsPurged(scene.id),
+  ),
 );
 const addOpen = ref(false);
 const photo = ref(null);
@@ -53,8 +64,10 @@ const error = ref("");
 const notice = ref("");
 const calibrateId = ref("");
 const confirmingDeleteId = ref("");
+const confirmingPurgeId = ref("");
 const fileInput = ref(null);
 let confirmTimer = 0;
+let purgeConfirmTimer = 0;
 
 function resetForm() {
   addOpen.value = false;
@@ -75,6 +88,7 @@ function handleClose() {
   if (busy.value) return;
   resetForm();
   confirmingDeleteId.value = "";
+  confirmingPurgeId.value = "";
   emit("close");
 }
 
@@ -153,6 +167,7 @@ async function submitScene() {
 }
 
 function requestRemoveBuiltIn(scene) {
+  confirmingPurgeId.value = "";
   if (confirmingDeleteId.value !== scene.id) {
     confirmingDeleteId.value = scene.id;
     clearTimeout(confirmTimer);
@@ -170,9 +185,31 @@ function requestRemoveBuiltIn(scene) {
 
 function restoreBuiltIn(scene) {
   confirmingDeleteId.value = "";
+  confirmingPurgeId.value = "";
   restoreBuiltInScene(scene.id);
   notice.value = t("sceneMockup.builtInSceneRestored");
   emit("changed", { type: "restored", sceneId: scene.id });
+}
+
+// Purging is irreversible, so it asks for a second click like delete does. The
+// calibrations are dropped while the scene still resolves, then the id moves to
+// the purged list so neither the shelf nor this restore section shows it again.
+function requestPurgeBuiltIn(scene) {
+  if (confirmingPurgeId.value !== scene.id) {
+    confirmingPurgeId.value = scene.id;
+    clearTimeout(purgeConfirmTimer);
+    purgeConfirmTimer = setTimeout(() => {
+      if (confirmingPurgeId.value === scene.id) confirmingPurgeId.value = "";
+    }, 3200);
+    return;
+  }
+  confirmingPurgeId.value = "";
+  clearTimeout(purgeConfirmTimer);
+  clearSceneCalibrations(scene.id);
+  purgeBuiltInScene(scene.id);
+  if (calibrateId.value === scene.id) calibrateId.value = "";
+  notice.value = t("sceneMockup.builtInScenePurged");
+  emit("changed", { type: "purged", sceneId: scene.id });
 }
 
 function requestDelete(scene) {
@@ -218,11 +255,15 @@ watch(
       resetForm();
       calibrateId.value = "";
       confirmingDeleteId.value = "";
+      confirmingPurgeId.value = "";
       clearTimeout(confirmTimer);
+      clearTimeout(purgeConfirmTimer);
       return;
     }
     notice.value = "";
     error.value = "";
+    // Entered from the picker's upload action: show the add form immediately.
+    if (props.startInAdd) openAddForm();
     // A photo that failed to read earlier in the session is retried here, so a
     // scene never sits in the library without its picture.
     hydrateSceneLibrary().catch(() => {});
@@ -231,6 +272,7 @@ watch(
 
 onBeforeUnmount(() => {
   clearTimeout(confirmTimer);
+  clearTimeout(purgeConfirmTimer);
 });
 </script>
 
@@ -458,14 +500,27 @@ onBeforeUnmount(() => {
                     {{ t(`sceneMockup.categories.${scene.category}`) }}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                  @click="restoreBuiltIn(scene)"
-                >
-                  <AppIcon name="eye" :size="12" />
-                  {{ t("sceneMockup.restoreScene") }}
-                </button>
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    @click="restoreBuiltIn(scene)"
+                  >
+                    <AppIcon name="eye" :size="12" />
+                    {{ t("sceneMockup.restoreScene") }}
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition"
+                    :class="confirmingPurgeId === scene.id
+                      ? 'border-rose-500 bg-rose-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'"
+                    @click="requestPurgeBuiltIn(scene)"
+                  >
+                    <AppIcon name="trash-2" :size="12" />
+                    {{ confirmingPurgeId === scene.id ? t("sceneMockup.permanentlyRemoveConfirm") : t("sceneMockup.permanentlyRemove") }}
+                  </button>
+                </div>
               </div>
             </div>
           </section>

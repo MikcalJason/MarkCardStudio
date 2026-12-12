@@ -154,7 +154,3 @@ export const DEFAULT_THEME = THEME_LIST.find((theme) => theme.id === "theme-swis
 export function getThemeByName(name) {
   return THEME_LIST.find((t) => t.name === name) || DEFAULT_THEME;
 }
-
-export function getThemeById(id) {
-  return THEME_LIST.find((t) => t.id === id) || DEFAULT_THEME;
-}

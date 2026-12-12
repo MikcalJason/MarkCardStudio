@@ -1,5 +1,14 @@
 # Changelog / 变更日志
 
+## [Unreleased]
+
+### 功能与修复 / Features & Fixes
+
+- **店铺详情图拼图导出**：新增「拼图导出」，把已排版的卡片按 6 宫格（2×3）、9 宫格（3×3）、12 宫格（3×4）拼成详情长图；输出尺寸可选「单张宽度」（默认，与单页同尺寸，如 1523×2048 的单页导出 1523×2048 的 9 宫格）、全尺寸、750 / 1080 / 1440 px；合成时卡片之间带相片式白色分割边与柔和投影（无缝模式关闭），支持 PNG / JPG 输出，页数超出时自动拆成多张。
+- **Grid detail sheets**: new grid export composes finished pages into 2×3 / 3×3 / 3×4 shop detail sheets, sized to the single page (default), full size, or a fixed 750 / 1080 / 1440 px width, with a photo-style white border and soft shadow between tiles (disabled for seamless), PNG/JPG output, and automatic multi-sheet splitting.
+
+---
+
 ## [v0.1.5] - 2026-08-30
 
 ### 功能与修复 / Features & Fixes

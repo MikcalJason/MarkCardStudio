@@ -4,7 +4,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../AppIcon.vue";
 import AppIconButton from "../AppIconButton.vue";
 
-const props = defineProps({
+defineProps({
   activePageIndex: {
     type: Number,
     required: true,

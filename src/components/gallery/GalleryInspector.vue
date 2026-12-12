@@ -50,7 +50,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["update-layout", "add-images", "open-library", "update-title", "open-cover-studio", "open-overlay-editor", "select-gallery-font", "open-scene-picker", "retry-scene", "calibrate-image"]);
+const emit = defineEmits(["update-layout", "add-images", "open-library", "update-title", "open-cover-studio", "select-gallery-font", "open-scene-picker", "retry-scene", "calibrate-image"]);
 const { t } = useI18n();
 const titleDraft = ref(props.title || "");
 const isRaw = computed(() => props.layout.mode === "raw");

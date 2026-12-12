@@ -54,6 +54,7 @@ const emit = defineEmits([
   "set-scale",
   "set-export-path",
   "export-to-library",
+  "open-grid-export",
 ]);
 
 const isCollapsed = ref(false);
@@ -250,6 +251,18 @@ async function handleOpenExportFolder() {
           >
             <AppIcon :name="isLibraryExporting ? 'loader' : 'image-plus'" :size="14" :class="{ 'animate-spin': isLibraryExporting }" />
             <span>{{ t("publish.exportToLibrary") }}</span>
+          </button>
+
+          <!-- Shop detail sheets: compose the same pages into a 2×3 / 3×3 / 3×4 grid -->
+          <button
+            type="button"
+            class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-2xs transition-all duration-150 hover:border-blue-300 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            :disabled="isExporting || !pagesLength"
+            :title="t('publish.gridSubtitle')"
+            @click="$emit('open-grid-export')"
+          >
+            <AppIcon name="layout-grid" :size="14" />
+            <span>{{ t("publish.gridOpen") }}</span>
           </button>
 
           <!-- Export Message Toast with Open Directory Button -->

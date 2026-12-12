@@ -15,6 +15,17 @@ const BRIDGE_KEY = "markcardBridge";
 const BRIDGE_URL_RE = /^http:\/\/127\.0\.0\.1:\d{2,5}\/[A-Za-z0-9]{4,64}$/;
 const BRIDGE_MAX_AGE_MS = 45 * 60 * 1000;
 
+// Mirrors the 小红书图文 `externalUrl` in `src/config/publishChannels.js`: the
+// 图集 publish page a new note starts from. Navigating there is what clears the
+// form the last note left behind.
+const STUDIO_IMAGE_URL =
+  "https://creator.xiaohongshu.com/publish/publish?from=tab_switch&target=image";
+
+// Set after a fill, so the content script only cleans up a studio it filled
+// itself. Session storage: it must not outlive the browser session.
+const FILLED_KEY = "markcardFilledAt";
+const FILLED_TTL_MS = 60 * 60 * 1000;
+
 async function readBridge() {
   let stored;
   try {
@@ -47,6 +58,44 @@ async function forgetBridge() {
   } catch {
     // session storage is unavailable in some profiles; the TTL still guards it.
   }
+}
+
+async function rememberFilled() {
+  try {
+    await chrome.storage.session.set({ [FILLED_KEY]: Date.now() });
+  } catch {
+    // Without session storage the cleanup stays manual; nothing else breaks.
+  }
+}
+
+async function isFilledRecently() {
+  let stored;
+  try {
+    stored = await chrome.storage.session.get(FILLED_KEY);
+  } catch {
+    return false;
+  }
+  const at = Number(stored?.[FILLED_KEY] || 0);
+  return Boolean(at) && Date.now() - at < FILLED_TTL_MS;
+}
+
+async function forgetFilled() {
+  try {
+    await chrome.storage.session.remove(FILLED_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+/**
+ * Clears the studio the last note was filled into: the bridge handoff and the
+ * filled marker are dropped first (so a reload cannot re-fill a stale bundle),
+ * then the tab returns to the 图集 publish page, which starts a fresh form.
+ */
+async function resetStudio(tabId) {
+  await forgetFilled();
+  await forgetBridge();
+  await chrome.tabs.update(tabId, { url: STUDIO_IMAGE_URL });
 }
 
 async function fetchManifest(base) {
@@ -246,6 +295,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (type === "filled-set") {
+    rememberFilled().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (type === "filled-get") {
+    isFilledRecently()
+      .then((filled) => sendResponse({ ok: true, filled }))
+      .catch(() => sendResponse({ ok: true, filled: false }));
+    return true;
+  }
+
+  if (type === "studio-reset") {
+    const tabId = sender?.tab?.id;
+    if (!tabId) {
+      sendResponse({ ok: false, error: "没有可重置的标签页。" });
+      return false;
+    }
+    resetStudio(tabId)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
+    return true;
+  }
+
   if (type === "fill") {
     const tabId = sender?.tab?.id;
     if (!tabId) {
@@ -253,7 +326,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     fillInto(tabId)
-      .then((outcome) => sendResponse({ ok: true, ...outcome }))
+      .then((outcome) => {
+        sendResponse({ ok: true, ...outcome });
+        // The tab now holds a filled note; its content script takes over the
+        // "published?" watch that clears the studio afterwards.
+        rememberFilled();
+        chrome.tabs.sendMessage(tabId, { type: "watch" }).catch(() => {});
+      })
       .catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
     return true;
   }

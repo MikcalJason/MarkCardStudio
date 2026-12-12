@@ -3,12 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useI18n } from "vue-i18n";
 import AppIcon from "../AppIcon.vue";
 import CardArtwork from "./CardArtwork.vue";
+import { resolvePagePlatform } from "../../utils/pageCanvas.js";
 
 const props = defineProps({
   activePage: { type: Object, required: true },
   activePageIndex: { type: Number, default: 0 },
   pagesLength: { type: Number, default: 1 },
-  canvasRatio: { type: String, required: true },
   selectedPlatform: {
     type: Object,
     default: () => ({ width: 1080, height: 1440, name: "小红书", ratio: "3:4" }),
@@ -28,7 +28,7 @@ const props = defineProps({
   customFontFamily: { type: String, default: "" },
 });
 
-const emit = defineEmits(["fullscreen", "copy", "move-overlay-item"]);
+const emit = defineEmits(["fullscreen", "move-overlay-item"]);
 const previewRoot = ref(null);
 const artworkRef = ref(null);
 const fitScale = ref(1);
@@ -37,9 +37,13 @@ const { t } = useI18n();
 
 defineExpose({ getCanvasElement: () => artworkRef.value?.getCanvasElement?.() });
 
+// 原图尺寸 sizes a gallery page from its own photo, so the frame (and the card
+// inside it) has to be built from this page's canvas, not the preset's.
+const pagePlatform = computed(() => resolvePagePlatform(props.selectedPlatform, props.activePage));
+
 const previewGeometry = computed(() => {
-  const width = props.selectedPlatform?.width || 1080;
-  const height = props.selectedPlatform?.height || 1440;
+  const width = pagePlatform.value?.width || 1080;
+  const height = pagePlatform.value?.height || 1440;
   const zoomFactor = Math.max(0.3, props.zoom / 74);
   const isLandscape = width > height;
   const baseWidth = isLandscape ? 640 : 450;
@@ -96,7 +100,7 @@ onMounted(async () => {
 });
 
 watch(
-  () => [props.autoFit, props.selectedPlatform?.width, props.selectedPlatform?.height],
+  () => [props.autoFit, pagePlatform.value?.width, pagePlatform.value?.height],
   async () => {
     if (!props.autoFit) return;
     await nextTick();
@@ -123,7 +127,7 @@ onBeforeUnmount(() => {
           :page="activePage"
           :page-index="activePageIndex"
           :pages-length="pagesLength"
-          :selected-platform="selectedPlatform"
+          :selected-platform="pagePlatform"
           :selected-theme-class="selectedThemeClass"
           :transparent-background="transparentBackground"
           :background-color="backgroundColor"

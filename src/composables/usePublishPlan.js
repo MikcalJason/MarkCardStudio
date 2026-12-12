@@ -195,7 +195,10 @@ export function usePublishPlan({
       })),
       options: {
         mode: overrides.value.mode === "publish" ? "publish" : "draft",
-        format: channel.value.media.format || "PNG",
+        // Publish output is always lossless PNG. Neither the export settings nor
+        // a channel's declared media format may turn a published card back into
+        // a lossy JPEG — a 1080px CJK card shows ringing around every glyph.
+        format: "PNG",
         scale: scale?.value || 2,
       },
       meta: {

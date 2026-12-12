@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MarkCard Studio 发布助手",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "把 MarkCard Studio 生成的发布包填进小红书创作平台：只填充，不代你发布。",
   "permissions": ["scripting", "storage"],
   "host_permissions": [

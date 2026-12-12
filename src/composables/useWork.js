@@ -45,6 +45,9 @@ function normalizeImage(image) {
     focal: image.focal && typeof image.focal === "object" ? image.focal : { x: 0.5, y: 0.5 },
     overlay: normalizeOverlay(image.overlay),
     tint: normalizeTint(image.tint),
+    // Source pixel size, kept so the gallery can render a page at 原图尺寸.
+    width: Number(image.width) > 0 ? Math.round(Number(image.width)) : 0,
+    height: Number(image.height) > 0 ? Math.round(Number(image.height)) : 0,
     src: typeof image.src === "string" ? image.src : "",
   };
 }

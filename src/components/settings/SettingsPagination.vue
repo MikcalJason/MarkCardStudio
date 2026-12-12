@@ -4,7 +4,7 @@ import AppIcon from "../AppIcon.vue";
 
 const { t } = useI18n();
 
-const props = defineProps({
+defineProps({
   paginationMode: {
     type: String,
     default: "h2",

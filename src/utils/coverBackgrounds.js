@@ -52,15 +52,6 @@ function alpha(hex, opacity) {
   return `rgba(${r}, ${g}, ${b}, ${clamp(opacity, 0, 1)})`;
 }
 
-function luminance(hex) {
-  const { r, g, b } = hexToRgb(hex);
-  const channels = [r, g, b].map((channel) => {
-    const value = channel / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-}
-
 function seededRandom(seed) {
   let state = (Number(seed) || 1) >>> 0;
   return () => {

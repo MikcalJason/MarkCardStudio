@@ -84,10 +84,6 @@ export function normalizeTagList(tags, max = 0) {
   return normalized;
 }
 
-export function joinTags(tags) {
-  return normalizeTagList(tags).map((tag) => `#${tag}`).join(" ");
-}
-
 export function buildPublishCopy({ markdown = "", title = "", tags = null } = {}) {
   const extractedTags = Array.isArray(tags) ? tags : extractHashtags(markdown);
   return {

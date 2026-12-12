@@ -46,7 +46,6 @@ const emit = defineEmits([
   "new-document",
   "open-markdown",
   "save-markdown",
-  "open-settings",
   "select-theme",
   "toggle-dark-mode",
   "undo",

@@ -4,7 +4,7 @@
   "version": "0.1.6",
   "identifier": "markcard.woollypix.cn",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm dev:server",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"

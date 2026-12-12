@@ -4,8 +4,10 @@ import { jsPDF } from "jspdf";
 import { createApp, nextTick, ref } from "vue";
 import CardArtwork from "../components/preview/CardArtwork.vue";
 import { scenePageSize } from "../config/sceneMockups.js";
+import { chunkList, findGridPreset, gridMetrics } from "../config/gridExport.js";
 import { findSceneTemplate } from "./useSceneLibrary.js";
 import { resolveSceneQuad } from "../storage/sceneMockupTemplates.js";
+import { resolvePagePlatform } from "../utils/pageCanvas.js";
 import { renderMermaidDiagrams, renderEChartsDiagrams } from "./useContentParser.js";
 import * as echarts from "echarts";
 import { i18n } from "../i18n/index.js";
@@ -174,11 +176,13 @@ export function useCardExport({
       exportMessage.value = t("runtime.renderingPage", { current: i + 1, total: pageList.length });
 
       // Each page is its own file here, so a scene page keeps the larger canvas
-      // that preserves the warped card's detail. PDF and the stitched long image
-      // stay on the platform canvas, because their pages must share one size.
+      // that preserves the warped card's detail, and 原图尺寸 uses this page's
+      // photo size. The stitched long image stays on the platform canvas,
+      // because its pages must share one size.
+      const pagePlatform = resolvePagePlatform(platform, page);
       const pageCanvas = page?.gallery?.sceneBackdrop
-        ? scenePageCanvas(page, platform.width, platform.height)
-        : platform;
+        ? scenePageCanvas(page, pagePlatform.width, pagePlatform.height)
+        : pagePlatform;
       const canvas = await renderPageToCanvas(
         page,
         pageCanvas.width,
@@ -300,22 +304,172 @@ export function useCardExport({
     }
   }
 
+  /**
+   * Shop detail images are uploaded as a few tall pictures, so the finished
+   * pages are composed into 2×3 / 3×3 / 3×4 sheets. A page that does not fit
+   * starts the next sheet, and every tile comes from renderPageToCanvas — the
+   * same renderer the other exports use — so a grid tile and a single-page
+   * export are the same picture. `outputWidth` shrinks the tiles (and with them
+   * each rendered page) to a fixed sheet width; 0 keeps the full canvas size.
+   */
+  async function exportGridImages({ presetId = "9", gapStyle = "gutter", format = "PNG", outputWidth = 0 } = {}) {
+    await nextTick();
+    const allPages = pages?.value || [];
+    if (!allPages.length) return;
+    if (isExporting?.value) return;
+
+    if (isExporting) isExporting.value = true;
+    exportAction.value = "grid";
+    const watchdog = setTimeout(() => {
+      if (isExporting?.value) {
+        isExporting.value = false;
+        exportAction.value = "";
+        exportMessage.value = t("runtime.exportTimeout");
+      }
+    }, 240_000);
+
+    try {
+      const platform = selectedPlatform?.value || { width: 1080, height: 1440, name: "小红书" };
+      const preset = findGridPreset(presetId);
+      const ext = String(format).toUpperCase() === "JPG" ? "jpg" : "png";
+      const currentScale = scale?.value || 2;
+      const jpegQuality = currentScale === 1 ? 0.80 : currentScale === 3 ? 0.95 : 0.90;
+      const themeClass = selectedThemeClass?.value || "theme-swiss-grid";
+      const isTransparent = (transparentBackground?.value || false) && ext !== "jpg";
+      const bgHex = backgroundColor?.value || "#69eacb";
+      const bgType = backgroundType?.value || "gradient";
+      const bgVal = backgroundValue?.value || "linear-gradient(135deg, #69eacb 0%, #eaccf8 48%, #6654f1 100%)";
+      const isTopLeft = showTopLeft?.value ?? true;
+      const isTopRight = (showTopRight?.value ?? true) && (showPageNumber?.value ?? true);
+      const isBottomLeft = showBottomLeft?.value ?? true;
+      const isBottomRight = showBottomRight?.value ?? true;
+      const metrics = gridMetrics(preset, platform.width, platform.height, gapStyle, outputWidth);
+
+      let targetFolder = exportPath?.value?.trim() || "";
+      if (!targetFolder && isTauriRuntime()) {
+        exportMessage.value = t("runtime.chooseExportFolder");
+        try {
+          const selectedFolder = await invoke("pick_export_folder");
+          if (!selectedFolder) {
+            exportMessage.value = t("runtime.exportCancelled");
+            return;
+          }
+          targetFolder = selectedFolder;
+          if (exportPath) exportPath.value = selectedFolder;
+        } catch (err) {
+          exportMessage.value = t("runtime.folderFailed", { error: err?.message || err });
+          return;
+        }
+      }
+
+      const outputFolderName = createOutputFolderName(sourcePath?.value);
+      exportMessage.value = t("runtime.preparingExport", { count: allPages.length });
+      await ensurePagesReady?.();
+      // Readiness replaces the page array (measured pagination, scene
+      // composites), so the sheets are cut from the live ref.
+      const exportPages = pages?.value?.length ? pages.value : allPages;
+      const slotCount = preset.columns * preset.rows;
+      const sheets = chunkList(exportPages, slotCount);
+
+      let lastSavedPath = null;
+      for (let sheetIndex = 0; sheetIndex < sheets.length; sheetIndex += 1) {
+        const tiles = [];
+        for (let index = 0; index < sheets[sheetIndex].length; index += 1) {
+          const pageNumber = sheetIndex * slotCount + index + 1;
+          exportMessage.value = t("runtime.renderingPage", { current: pageNumber, total: exportPages.length });
+          // Rendering at the tile size keeps a fixed-width sheet crisp without
+          // rendering full size and resampling it down again.
+          const canvas = await renderPageToCanvas(
+            sheets[sheetIndex][index],
+            metrics.cardWidth,
+            metrics.cardHeight,
+            themeClass,
+            isTransparent,
+            bgHex,
+            bgType,
+            bgVal,
+            ext,
+            isTopLeft,
+            isTopRight,
+            isBottomLeft,
+            isBottomRight,
+            pageNumber,
+            exportPages.length,
+            customFontFamily?.value || "",
+            customFontEmbedCss?.value || "",
+          );
+          if (!canvas) {
+            throw new Error(t("runtime.renderFailed", { page: pageNumber }));
+          }
+          tiles.push(canvas);
+        }
+
+        exportMessage.value = t("runtime.gridComposing", { current: sheetIndex + 1, total: sheets.length });
+        const sheet = composeGridSheet(tiles, metrics);
+        // The per-page canvases are full resolution; releasing them keeps a
+        // 12-cell sheet from holding two page sets in memory at once.
+        tiles.forEach((tile) => {
+          tile.width = 0;
+          tile.height = 0;
+        });
+
+        const blob = await canvasToBlob(
+          sheet,
+          ext === "jpg" ? "image/jpeg" : "image/png",
+          ext === "jpg" ? jpegQuality : 1.0,
+        );
+        sheet.width = 0;
+        sheet.height = 0;
+        if (!blob) {
+          throw new Error(t("runtime.gridTooLarge"));
+        }
+
+        const widthMark = metrics.scaled ? `-${metrics.width}w` : "";
+        const sheetMark = sheets.length > 1 ? `-${String(sheetIndex + 1).padStart(2, "0")}` : "";
+        const filename = `markcard-grid-${preset.columns}x${preset.rows}${widthMark}${sheetMark}.${ext}`;
+        lastSavedPath = await saveOutputBlob(blob, filename, targetFolder, outputFolderName);
+      }
+
+      if (lastSavedPath) {
+        exportMessage.value = t("runtime.gridExportedTo", { path: lastSavedPath });
+      } else {
+        exportMessage.value = t("runtime.gridExported", {
+          count: sheets.length,
+          columns: preset.columns,
+          rows: preset.rows,
+        });
+      }
+    } catch (err) {
+      console.error("Grid export error:", err);
+      exportMessage.value = t("runtime.gridFailed", { error: err?.message || err });
+    } finally {
+      clearTimeout(watchdog);
+      exportAction.value = "";
+      if (isExporting) isExporting.value = false;
+    }
+  }
+
   async function exportAsPDF(pageList, platform, quality, themeClass, isTransparent, bgHex, bgType, bgVal, targetFolder, outputFolderName, isTopLeft, isTopRight, isBottomLeft, isBottomRight) {
     exportMessage.value = t("runtime.pdfPreparing", { count: pageList.length });
 
-    const isLandscape = platform.width > platform.height;
+    // PDF pages may differ in size, so 原图尺寸 gives each one its own format;
+    // the document opens with the first page's canvas.
+    const firstPlatform = resolvePagePlatform(platform, pageList[0]);
+    const firstLandscape = firstPlatform.width > firstPlatform.height;
     const doc = new jsPDF({
-      orientation: isLandscape ? "landscape" : "portrait",
+      orientation: firstLandscape ? "landscape" : "portrait",
       unit: "px",
-      format: [platform.width, platform.height],
+      format: [firstPlatform.width, firstPlatform.height],
     });
 
     for (let i = 0; i < pageList.length; i++) {
       exportMessage.value = t("runtime.pdfPage", { current: i + 1, total: pageList.length });
+      const pagePlatform = resolvePagePlatform(platform, pageList[i]);
+      const isLandscape = pagePlatform.width > pagePlatform.height;
       const canvas = await renderPageToCanvas(
         pageList[i],
-        platform.width,
-        platform.height,
+        pagePlatform.width,
+        pagePlatform.height,
         themeClass,
         false,
         bgHex,
@@ -343,15 +497,15 @@ export function useCardExport({
       const imageFormat = isCover ? "PNG" : "JPEG";
       const imgData = canvas.toDataURL(isCover ? "image/png" : "image/jpeg", quality);
       if (i > 0) {
-        doc.addPage([platform.width, platform.height], isLandscape ? "landscape" : "portrait");
+        doc.addPage([pagePlatform.width, pagePlatform.height], isLandscape ? "landscape" : "portrait");
       }
       doc.addImage(
         imgData,
         imageFormat,
         0,
         0,
-        platform.width,
-        platform.height,
+        pagePlatform.width,
+        pagePlatform.height,
         undefined,
         isCover ? "FAST" : undefined,
       );
@@ -409,9 +563,10 @@ export function useCardExport({
 
       for (let i = 0; i < exportPages.length; i += 1) {
         exportMessage.value = t("runtime.renderingPage", { current: i + 1, total: exportPages.length });
+        const pagePlatform = resolvePagePlatform(platform, exportPages[i]);
         const { blob } = await renderPageToImage(exportPages[i], {
-          width: platform.width,
-          height: platform.height,
+          width: pagePlatform.width,
+          height: pagePlatform.height,
           themeClass: selectedThemeClass?.value || "theme-swiss-grid",
           transparent: transparentBackground?.value || false,
           backgroundColor: backgroundColor?.value || "#69eacb",
@@ -453,10 +608,57 @@ export function useCardExport({
 
   return {
     exportCurrentPage: exportDocument,
+    exportGridImages,
     exportToAssetLibrary,
     exportAction,
     openOutputFolder,
   };
+}
+
+/**
+ * Paints one sheet of the grid: a white paper, then the tiles at their slot.
+ * White is deliberate — a detail image sits on a product page, and a PNG with a
+ * transparent card background would otherwise read as empty cells.
+ */
+function composeGridSheet(tiles, metrics) {
+  const sheet = document.createElement("canvas");
+  sheet.width = metrics.width;
+  sheet.height = metrics.height;
+  // A 12-cell sheet is wide enough that a engine can clamp the backing store
+  // and hand back a smaller canvas; drawing into it would ship a cropped grid.
+  if (sheet.width !== metrics.width || sheet.height !== metrics.height) {
+    throw new Error(t("runtime.gridTooLarge"));
+  }
+  const context = sheet.getContext("2d");
+  if (!context) {
+    throw new Error(t("runtime.gridTooLarge"));
+  }
+
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, metrics.width, metrics.height);
+  tiles.forEach((tile, index) => {
+    const column = index % metrics.columns;
+    const row = Math.floor(index / metrics.columns);
+    // A soft drop shadow on the white border gives the tiles the "photo on card
+    // stock" look. Seamless sheets skip it, since the shadows would bleed onto
+    // the neighbouring tile.
+    const withShadow = metrics.gap > 0;
+    if (withShadow) {
+      context.save();
+      context.shadowColor = "rgba(15, 23, 42, 0.14)";
+      context.shadowBlur = Math.max(6, Math.round(metrics.gap * 0.8));
+      context.shadowOffsetY = Math.max(2, Math.round(metrics.gap * 0.22));
+    }
+    context.drawImage(
+      tile,
+      metrics.marginLeft + column * (metrics.cardWidth + metrics.gap),
+      metrics.marginTop + row * (metrics.cardHeight + metrics.gap),
+      metrics.cardWidth,
+      metrics.cardHeight,
+    );
+    if (withShadow) context.restore();
+  });
+  return sheet;
 }
 
 /**
@@ -2096,36 +2298,6 @@ export function blobToDataUrl(blob) {
     reader.onerror = reject;
     reader.readAsDataURL(blob);
   });
-}
-
-function parseLine(line) {
-  const trimmed = line.trim();
-  if (trimmed.startsWith("> ")) {
-    return { type: "quote", content: formatRichText(trimmed.slice(2)) };
-  }
-  if (/^[-*]\s+/.test(trimmed)) {
-    return { type: "list", content: formatRichText(trimmed.replace(/^[-*]\s+/, "")) };
-  }
-  if (/^\d+\.\s+/.test(trimmed)) {
-    const num = trimmed.match(/^(\d+)\.\s+/)[1];
-    return { type: "ordered-list", num, content: formatRichText(trimmed.replace(/^\d+\.\s+/, "")) };
-  }
-  return { type: "paragraph", content: formatRichText(trimmed) };
-}
-
-function formatRichText(text) {
-  if (!text) return "";
-  let html = text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-
-  html = html.replace(/\*\*(.*?)\*\*/g, "<strong class='font-bold'>$1</strong>");
-  html = html.replace(/`([^`]+)`/g, "<code class='rounded bg-amber-100/70 dark:bg-amber-950/70 px-1.5 py-0.5 text-xs text-amber-900 dark:text-amber-200 font-mono'>$1</code>");
-  html = html.replace(/\*([^*]+)\*/g, "<em class='italic'>$1</em>");
-  html = html.replace(/==([^=]+)==/g, "<mark class='bg-amber-200/90 dark:bg-amber-800/70 px-1 rounded'>$1</mark>");
-
-  return html;
 }
 
 export function blobToBase64(blob) {

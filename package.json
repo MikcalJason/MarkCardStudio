@@ -5,7 +5,9 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
+    "dev:app": "node scripts/dev.mjs --app",
+    "dev:server": "node scripts/dev.mjs --clean-app",
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri"

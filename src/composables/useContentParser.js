@@ -256,11 +256,6 @@ function highlightCode(code, lang) {
 }
 
 // ─── Block parser ─────────────────────────────────────────────────────────────
-function inlineTokenText(token) {
-  if (!token) return "";
-  return String(token.content || "").trim();
-}
-
 function findClosingToken(tokens, startIndex, openType, closeType) {
   let depth = 0;
   for (let index = startIndex; index < tokens.length; index += 1) {

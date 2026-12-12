@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../AppIcon.vue";
 import AssetFolderRows from "./AssetFolderRows.vue";
@@ -15,6 +15,7 @@ const emit = defineEmits(["detach-request"]);
 
 const { t } = useI18n();
 const collapsedFolders = ref({});
+const navRef = ref(null);
 
 const library = props.library;
 const scanProgress = computed(() => library.scanProgress.value);
@@ -104,13 +105,111 @@ async function handleRemount(rootId) {
 function handleForget(rootId) {
   library.forgetRoot(rootId);
 }
+
+// Every node that can be folded, so one button can close or reopen the whole
+// rail instead of clicking chevrons down a deep tree.
+function collectBranchKeys(node, keys) {
+  if (!node) return keys;
+  if (node.children?.length) keys.push(node.key);
+  for (const child of node.children || []) collectBranchKeys(child, keys);
+  return keys;
+}
+
+const branchKeys = computed(() => {
+  const keys = [];
+  for (const { node } of library.folderTree.value) collectBranchKeys(node, keys);
+  return collectBranchKeys(library.sourceTree.value, keys);
+});
+
+const allCollapsed = computed(
+  () => branchKeys.value.length > 0 && branchKeys.value.every((key) => collapsedFolders.value[key]),
+);
+
+function toggleCollapseAll() {
+  if (allCollapsed.value) {
+    collapsedFolders.value = {};
+    return;
+  }
+  const next = {};
+  for (const key of branchKeys.value) next[key] = true;
+  collapsedFolders.value = next;
+}
+
+// Ancestors of a folder key, so locating a deep folder can open the branches
+// that hide it. Returns null when the key is not in the tree any more.
+function findAncestors(targetKey) {
+  const walk = (node, trail) => {
+    for (const child of node.children) {
+      if (child.key === targetKey) return trail;
+      const found = walk(child, [...trail, child.key]);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  for (const { node } of library.folderTree.value) {
+    if (node.key === targetKey) return [];
+    const found = walk(node, [node.key]);
+    if (found) return found;
+  }
+
+  const source = library.sourceTree.value;
+  if (source?.key === targetKey) return [];
+  return source ? walk(source, [source.key]) : null;
+}
+
+// The rail scrolls, so the folder you are looking at in the grid can be far
+// above or below the fold: one click re-opens its branches and centres it.
+async function locateCurrentFolder() {
+  const key = library.filters.folder || "";
+  const ancestors = findAncestors(key);
+  if (ancestors?.length) {
+    const next = { ...collapsedFolders.value };
+    for (const ancestor of ancestors) next[ancestor] = false;
+    collapsedFolders.value = next;
+  }
+
+  await nextTick();
+  const selector = `[data-folder-key="${String(key).replace(/["\\]/g, "\\$&")}"]`;
+  const element = navRef.value?.querySelector(selector);
+  if (!element) return;
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  element.style.outline = "2px solid rgba(59, 130, 246, 0.85)";
+  element.style.outlineOffset = "-2px";
+  element.style.borderRadius = "6px";
+  window.setTimeout(() => {
+    element.style.outline = "";
+    element.style.outlineOffset = "";
+    element.style.borderRadius = "";
+  }, 1400);
+}
 </script>
 
 <template>
-  <nav class="flex flex-col overflow-y-auto pb-2" :aria-label="t('assets.folderNav')">
-    <p class="mb-1 px-2 text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-      {{ t("assets.folderNav") }}
-    </p>
+  <nav ref="navRef" class="flex flex-col overflow-y-auto pb-2" :aria-label="t('assets.folderNav')">
+    <div class="mb-1 flex items-center gap-1 px-2">
+      <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+        {{ t("assets.folderNav") }}
+      </p>
+      <button
+        type="button"
+        class="ml-auto grid h-6 w-6 shrink-0 place-items-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        :aria-label="allCollapsed ? t('assets.expandAll') : t('assets.collapseAll')"
+        :title="allCollapsed ? t('assets.expandAll') : t('assets.collapseAll')"
+        @click="toggleCollapseAll"
+      >
+        <AppIcon :name="allCollapsed ? 'unfold-vertical' : 'fold-vertical'" :size="13" />
+      </button>
+      <button
+        type="button"
+        class="grid h-6 w-6 shrink-0 place-items-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        :aria-label="t('assets.locateFolder')"
+        :title="t('assets.locateFolder')"
+        @click="locateCurrentFolder"
+      >
+        <AppIcon name="crosshair" :size="13" />
+      </button>
+    </div>
 
     <p
       v-if="scanProgress.active"
@@ -134,6 +233,7 @@ function handleForget(rootId) {
           { key: 'smart:missing', icon: 'alert-circle', labelKey: 'assets.folderMissing', count: smartCounts.missing, tone: 'text-amber-500 dark:text-amber-400' },
         ]"
         :key="node.key"
+        :data-folder-key="node.key"
         type="button"
         class="flex min-h-7 items-center gap-2 rounded-md px-2 text-xs transition-colors"
         :class="library.filters.folder === node.key
@@ -157,7 +257,7 @@ function handleForget(rootId) {
       :key="entry.root.rootId"
       class="mt-2 border-t border-slate-200/70 pt-2 dark:border-slate-800"
     >
-      <div class="flex items-center gap-0.5">
+      <div class="flex items-center gap-0.5" :data-folder-key="entry.key">
         <button
           v-if="entry.hasChildren"
           type="button"
@@ -301,7 +401,7 @@ function handleForget(rootId) {
       v-if="sourceTree.count"
       class="mt-2 border-t border-slate-200/70 pt-2 dark:border-slate-800"
     >
-      <div class="flex items-center gap-0.5">
+      <div class="flex items-center gap-0.5" :data-folder-key="sourceTree.key">
         <button
           v-if="sourceTree.children.length"
           type="button"

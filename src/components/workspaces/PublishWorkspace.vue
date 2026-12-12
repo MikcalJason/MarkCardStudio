@@ -24,7 +24,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["quick-publish", "select-channel", "goto-create", "apply-action"]);
+const emit = defineEmits(["quick-publish", "select-channel", "apply-action"]);
 
 const { t } = useI18n();
 

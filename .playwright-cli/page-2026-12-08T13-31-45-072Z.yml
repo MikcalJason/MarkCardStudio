@@ -1,0 +1,428 @@
+- generic [ref=e689]:
+  - banner [ref=e690]:
+    - generic [ref=e691]:
+      - img "MarkCard Studio" [ref=e693]
+      - generic [ref=e694]:
+        - strong [ref=e695]: MarkCard Studio
+        - generic [ref=e696]: v0.1.7
+    - tablist "工作区切换" [ref=e697]:
+      - tab "创作" [selected] [ref=e698] [cursor=pointer]:
+        - img [ref=e699]
+        - generic [ref=e702]: 创作
+      - tab "发布" [ref=e703] [cursor=pointer]:
+        - img [ref=e704]
+        - generic [ref=e707]: 发布
+      - tab "素材" [ref=e708] [cursor=pointer]:
+        - img [ref=e709]
+        - generic [ref=e713]: 素材
+      - tab "运营" [ref=e714] [cursor=pointer]:
+        - img [ref=e715]
+        - generic [ref=e717]: 运营
+    - generic [ref=e718]:
+      - button "检查更新" [ref=e719] [cursor=pointer]:
+        - img [ref=e720]
+      - button "设置" [ref=e723] [cursor=pointer]:
+        - img [ref=e724]
+        - generic [ref=e727]: 设置
+  - navigation "主工具栏" [ref=e728]:
+    - generic [ref=e729]:
+      - generic [ref=e730]:
+        - button "新建" [ref=e731] [cursor=pointer]:
+          - img [ref=e732]
+        - button "打开本地 Markdown 文档（⌘/Ctrl + O）" [ref=e735] [cursor=pointer]:
+          - img [ref=e736]
+        - button "保存" [ref=e738] [cursor=pointer]:
+          - img [ref=e739]
+        - button "撤销（⌘Z / Ctrl+Z）" [disabled]:
+          - img
+        - button "重做（⌘⇧Z / Ctrl+Y）" [disabled]:
+          - img
+      - generic [ref=e744]:
+        - button "写作" [active] [pressed] [ref=e745] [cursor=pointer]:
+          - img [ref=e746]
+          - generic [ref=e749]: 写作
+        - button "图集" [ref=e750] [cursor=pointer]:
+          - img [ref=e751]
+          - generic [ref=e756]: 图集
+      - generic [ref=e757]:
+        - 'button "主题: 瑞士网格" [ref=e1354] [cursor=pointer]':
+          - generic [ref=e1355]: "主题:"
+          - generic [ref=e1356]: 瑞士网格
+          - img [ref=e1357]
+        - button "切换明暗主题" [ref=e759] [cursor=pointer]:
+          - img [ref=e761]
+        - button "OpenMoji 贴纸" [ref=e1359] [cursor=pointer]:
+          - img [ref=e1360]
+        - button "素材库" [ref=e767] [cursor=pointer]:
+          - img [ref=e768]
+        - button "场景样机" [ref=e772] [cursor=pointer]:
+          - img [ref=e773]
+        - button "扫码预览（手机真机查看）" [ref=e775] [cursor=pointer]:
+          - img [ref=e776]
+        - button "导出作品（PNG / JPG / PDF / 长图）" [ref=e782] [cursor=pointer]:
+          - img [ref=e783]
+          - generic [ref=e786]: 导出
+  - main [ref=e787]:
+    - complementary [ref=e1363]:
+      - generic [ref=e1364]:
+        - generic [ref=e1365]:
+          - strong [ref=e1366]: Markdown 编辑
+          - generic [ref=e1367]: 未关联文件
+        - button "导入" [ref=e1369] [cursor=pointer]:
+          - img [ref=e1370]
+          - text: 导入
+      - toolbar "Markdown 编辑" [ref=e1373]:
+        - generic [ref=e1374]:
+          - button "标题层级" [ref=e1375] [cursor=pointer]:
+            - text: 标题层级
+            - generic [ref=e1376]: H
+            - img [ref=e1377]
+          - button "加粗 (⌘B / Ctrl+B)" [ref=e1380] [cursor=pointer]:
+            - text: 加粗 (⌘B / Ctrl+B)
+            - generic [ref=e1381]: B
+          - button "斜体 (⌘I / Ctrl+I)" [ref=e1382] [cursor=pointer]:
+            - text: 斜体 (⌘I / Ctrl+I)
+            - generic [ref=e1383]: I
+          - button "删除线 (~~文本~~)" [ref=e1384] [cursor=pointer]:
+            - text: 删除线 (~~文本~~)
+            - generic [ref=e1385]: S
+          - button "下划线 (<u>文本</u>)" [ref=e1386] [cursor=pointer]:
+            - text: 下划线 (<u>文本</u>)
+            - generic [ref=e1387]: U
+          - button "高亮标记 (==文本==)" [ref=e1388] [cursor=pointer]:
+            - text: 高亮标记 (==文本==)
+            - img [ref=e1389]
+          - button "插入链接" [ref=e1393] [cursor=pointer]:
+            - text: 插入链接
+            - img [ref=e1394]
+          - button "插入图片" [ref=e1397] [cursor=pointer]:
+            - text: 插入图片
+            - img [ref=e1398]
+          - 'button "行内代码 (`代码`)" [ref=e1402] [cursor=pointer]':
+            - text: "行内代码 (`代码`)"
+            - img [ref=e1403]
+          - 'button "代码块 (```代码```)" [ref=e1406] [cursor=pointer]':
+            - text: "代码块 (```代码```)"
+            - img [ref=e1407]
+          - button "引用块 (> 引用)" [ref=e1411] [cursor=pointer]:
+            - text: 引用块 (> 引用)
+            - img [ref=e1412]
+        - generic [ref=e1415]:
+          - button "无序列表 (- 列表)" [ref=e1416] [cursor=pointer]:
+            - text: 无序列表 (- 列表)
+            - img [ref=e1417]
+          - button "有序列表 (1. 列表)" [ref=e1418] [cursor=pointer]:
+            - text: 有序列表 (1. 列表)
+            - img [ref=e1419]
+          - button "分割线 (---)" [ref=e1422] [cursor=pointer]:
+            - text: 分割线 (---)
+            - img [ref=e1423]
+          - button "任务列表 (- [ ])" [ref=e1424] [cursor=pointer]:
+            - text: 任务列表 (- [ ])
+            - img [ref=e1425]
+          - button "插入表情" [ref=e1427] [cursor=pointer]:
+            - text: 插入表情
+            - img [ref=e1428]
+          - button "插入表格" [ref=e1431] [cursor=pointer]:
+            - text: 插入表格
+            - img [ref=e1432]
+          - button "插入图表 (ECharts)" [ref=e1434] [cursor=pointer]:
+            - text: 插入图表 (ECharts)
+            - img [ref=e1435]
+            - img [ref=e1437]
+          - 'button "提示块 (::: tip)" [ref=e1439] [cursor=pointer]':
+            - text: "提示块 (::: tip)"
+            - img [ref=e1440]
+            - img [ref=e1442]
+      - generic "Markdown 内容" [ref=e1445]:
+        - generic [ref=e1447]:
+          - generic [ref=e1449]:
+            - generic [ref=e1450]: "1"
+            - generic [ref=e1451]: "2"
+            - generic [ref=e1452]: "3"
+            - generic [ref=e1453]: "4"
+            - generic [ref=e1454]: "5"
+            - generic [ref=e1455]: "6"
+            - generic [ref=e1456]: "7"
+            - generic [ref=e1457]: "8"
+            - generic [ref=e1458]: "9"
+            - generic [ref=e1459]: "10"
+            - generic [ref=e1460]: "11"
+            - generic [ref=e1461]: "12"
+            - generic [ref=e1462]: "13"
+            - generic [ref=e1463]: "14"
+            - generic [ref=e1464]: "15"
+            - generic [ref=e1465]: "16"
+            - generic [ref=e1466]: "17"
+            - generic [ref=e1467]: "18"
+            - generic [ref=e1468]: "19"
+            - generic [ref=e1469]: "20"
+          - textbox [ref=e1470]:
+            - generic [ref=e1471]: "# 欢迎使用 MarkCard Studio 🎨"
+            - generic [ref=e1473]: "> 面向独立创作者与知识分享者的 Markdown 极简卡片生成与精致排版工具。"
+            - generic [ref=e1475]: "## 💡 为什么选择 MarkCard Studio？"
+            - generic [ref=e1476]: "- **Markdown 即排版**：只需专注文字，排版、调色与多风格美化全自动完成。"
+            - generic [ref=e1477]: "- **多元化主题风格**：内置苹果备忘录、Instagram 时尚、线圈笔记本、复古报刊、暗黑极客等 8 款艺术主题。"
+            - generic [ref=e1478]: "- **全平台尺寸自适应**：一键匹配小红书 (3:4)、抖音 (9:16)、公众号、微博及自定义高宽。"
+            - generic [ref=e1479]: "- **本地隐私安全与高清导出**：所有解析均在本地完成，支持 PNG、JPG、PDF 及长图导出。"
+            - generic [ref=e1481]: "## 🔢 步骤列表与创作流程"
+            - generic [ref=e1482]: 1. **输入 Markdown 内容** —— 专注于文字输入与想法沉淀。
+            - generic [ref=e1483]: 2. **选择目标社交画幅** —— 一键匹配小红书 (3:4) 或抖音 (9:16)。
+            - generic [ref=e1484]: 3. **切换艺术视觉主题** —— 换上苹果备忘录、Instagram 或复古报刊。
+            - generic [ref=e1485]: 4. **一键无损高清导出** —— 支持 PNG、JPG 及 PDF 批量保存。
+            - generic [ref=e1487]: "## 🖼️ 图片与美图卡片展示"
+            - generic [ref=e1488]: "![独立创作工作台](https://images.unsplash.com/photo-1499750310107-5fef28a66643?w=800&auto=format&fit=crop&q=80)"
+            - generic [ref=e1490]: "*一张图片结合精美标题与段落，自动渲染出具备艺术画框感的排版视觉。*"
+      - generic [ref=e1492]:
+        - generic [ref=e1493]:
+          - text: "字数:"
+          - strong [ref=e1494]: "2217"
+        - generic [ref=e1495]:
+          - text: "行数:"
+          - strong [ref=e1496]: "126"
+        - generic "当前内容尚未关联本地文件，点击保存可选择保存位置" [ref=e1497]: 未关联文件
+        - 'button "可在文本中使用 ## 或 --- 手动进行卡片分页" [ref=e1499] [cursor=pointer]':
+          - img [ref=e1500]
+    - generic [ref=e834]:
+      - generic [ref=e835]:
+        - generic [ref=e836]:
+          - strong [ref=e837]: 作品预览
+          - generic [ref=e838]: 13 页
+        - tablist "作品预览" [ref=e839]:
+          - tab "单页预览" [selected] [ref=e840] [cursor=pointer]:
+            - img [ref=e841]
+          - tab "总览预览" [ref=e843] [cursor=pointer]:
+            - img [ref=e844]
+        - generic [ref=e850]:
+          - button "上一张" [disabled]:
+            - img
+          - button "1 / 13" [ref=e1503] [cursor=pointer]:
+            - generic [ref=e853]: 1 / 13
+            - img [ref=e854]
+          - button "下一张" [ref=e1504] [cursor=pointer]:
+            - img [ref=e1505]
+      - generic [ref=e858]:
+        - button "上一张" [disabled]:
+          - img
+        - generic [ref=e860]:
+          - generic [ref=e862]:
+            - generic [ref=e1507]:
+              - generic [ref=e1509]: "@MarkCard"
+              - generic [ref=e1510]: 01 / 13
+            - article [ref=e863]:
+              - generic [ref=e864]:
+                - heading "欢迎使用 MarkCard Studio 🎨" [level=1] [ref=e1511]
+                - blockquote [ref=e1513]:
+                  - paragraph [ref=e1514]: 面向独立创作者与知识分享者的 Markdown 极简卡片生成与精致排版工具。
+            - generic [ref=e1515]:
+              - generic [ref=e1516]: 2026.12.08
+              - strong [ref=e1517]: 由 MarkCard Studio 自动排版
+          - button "全屏" [ref=e871] [cursor=pointer]:
+            - img [ref=e872]
+            - text: 全屏
+        - button "下一张" [ref=e1518] [cursor=pointer]:
+          - img [ref=e1519]
+      - generic [ref=e877]:
+        - generic [ref=e878] [cursor=pointer]:
+          - generic [ref=e1521]:
+            - generic [ref=e1522]:
+              - generic [ref=e1523]: "@MarkCard"
+              - strong [ref=e1524]: 欢迎使用 MarkCard Studio 🎨
+            - paragraph [ref=e1525]: 面向独立创作者与知识分享者的 Markdown 极简卡片生成与精致排版工具。
+          - generic [ref=e888]: 封面
+        - generic [ref=e1526] [cursor=pointer]:
+          - generic [ref=e1527]:
+            - generic [ref=e1528]:
+              - generic [ref=e1529]: "@MarkCard"
+              - strong [ref=e1530]: 💡 为什么选择 MarkCard Studio？
+            - paragraph [ref=e1531]: "**Markdown 即排版**：只需专注文字，排版、调色与多风格美化全自动完成。 · **多元化主题风格**：内置苹果备忘录、Instagram 时尚、线圈笔记本、复古报刊、暗黑极客等 8 款艺术主题。"
+          - generic [ref=e1532]: "1"
+        - generic [ref=e1533] [cursor=pointer]:
+          - generic [ref=e1534]:
+            - generic [ref=e1535]:
+              - generic [ref=e1536]: "@MarkCard"
+              - strong [ref=e1537]: 🔢 步骤列表与创作流程
+            - paragraph [ref=e1538]: "**输入 Markdown 内容** —— 专注于文字输入与想法沉淀。 · **选择目标社交画幅** —— 一键匹配小红书 (3:4) 或抖音 (9:16)。"
+          - generic [ref=e1539]: "2"
+        - generic [ref=e1540] [cursor=pointer]:
+          - generic [ref=e1541]:
+            - generic [ref=e1542]:
+              - generic [ref=e1543]: "@MarkCard"
+              - strong [ref=e1544]: 🖼️ 图片与美图卡片展示
+            - img [ref=e1546]
+          - generic [ref=e1547]: "3"
+        - generic [ref=e1548] [cursor=pointer]:
+          - generic [ref=e1549]:
+            - generic [ref=e1550]:
+              - generic [ref=e1551]: "@MarkCard"
+              - strong [ref=e1552]: 📊 数据表格与平台对比
+            - paragraph [ref=e1553]: "[表格]"
+          - generic [ref=e1554]: "4"
+        - generic [ref=e1555] [cursor=pointer]:
+          - generic [ref=e1556]:
+            - generic [ref=e1557]:
+              - generic [ref=e1558]: "@MarkCard"
+              - strong [ref=e1559]: 🧮 数学公式与物理方程
+            - paragraph [ref=e1560]: 在使用 Markdown 撰写学术卡片或知识干货时，支持流畅格式化行内与块级公式：
+          - generic [ref=e1561]: "5"
+        - generic [ref=e1562] [cursor=pointer]:
+          - generic [ref=e1563]:
+            - generic [ref=e1564]:
+              - generic [ref=e1565]: "@MarkCard"
+              - strong [ref=e1566]: ✅ 创作任务与 Todo 进度
+            - paragraph [ref=e1567]: 确定图文卡片排版主题与视觉调性 · 撰写 Markdown 核心干货内容
+          - generic [ref=e1568]: "6"
+        - generic [ref=e1569] [cursor=pointer]:
+          - generic [ref=e1570]:
+            - generic [ref=e1571]:
+              - generic [ref=e1572]: "@MarkCard"
+              - strong [ref=e1573]: 💻 丰富代码块与高亮
+            - paragraph [ref=e1574]: "[typescript]"
+          - generic [ref=e1575]: "7"
+        - generic [ref=e1576] [cursor=pointer]:
+          - generic [ref=e1577]:
+            - generic [ref=e1578]:
+              - generic [ref=e1579]: "@MarkCard"
+              - strong [ref=e1580]: 📊 Mermaid 流程图与逻辑架构
+            - paragraph [ref=e1581]: "[流程图]"
+          - generic [ref=e1582]: "8"
+        - generic [ref=e1583] [cursor=pointer]:
+          - generic [ref=e1585]:
+            - generic [ref=e1586]: "@MarkCard"
+            - strong [ref=e1587]: 💡 提示与警告容器 Callout
+          - generic [ref=e1588]: "9"
+        - generic [ref=e1589] [cursor=pointer]:
+          - generic [ref=e1590]:
+            - generic [ref=e1591]:
+              - generic [ref=e1592]: "@MarkCard"
+              - strong [ref=e1593]: 📝 金句随笔与全量富文本
+            - paragraph [ref=e1594]: 真正的自由，不是随心所欲，而是拥有拒绝的权利。 -- 哲理金句
+          - generic [ref=e1595]: "10"
+        - generic [ref=e1596] [cursor=pointer]:
+          - generic [ref=e1597]:
+            - generic [ref=e1598]:
+              - generic [ref=e1599]: "@MarkCard"
+              - strong [ref=e1600]: 📈 ECharts 数据图表呈现
+            - paragraph [ref=e1601]: 柱状图：季度销售业绩
+          - generic [ref=e1602]: "11"
+        - generic [ref=e1603] [cursor=pointer]:
+          - generic [ref=e1604]:
+            - generic [ref=e1605]:
+              - generic [ref=e1606]: "@MarkCard"
+              - strong [ref=e1607]: 📈 ECharts 数据图表呈现
+            - paragraph [ref=e1608]: 饼图：访问渠道来源分布
+          - generic [ref=e1609]: "12"
+        - button "添加页面" [ref=e889] [cursor=pointer]:
+          - img [ref=e891]
+          - generic [ref=e892]: 添加页面
+    - complementary [ref=e893]:
+      - generic [ref=e894]:
+        - heading "Inspector" [level=2] [ref=e896]
+        - tablist "Inspector" [ref=e897]:
+          - tab "设计" [selected] [ref=e898] [cursor=pointer]:
+            - img [ref=e899]
+            - generic [ref=e900]: 设计
+          - tab "发布" [ref=e901] [cursor=pointer]:
+            - img [ref=e902]
+            - generic [ref=e905]: 发布
+      - complementary [ref=e954]:
+        - generic [ref=e955]:
+          - tablist [ref=e956]:
+            - tab "平台" [selected] [ref=e958] [cursor=pointer]:
+              - img [ref=e959]
+            - tab "分页" [ref=e963] [cursor=pointer]:
+              - img [ref=e964]
+            - tab "背景" [ref=e969] [cursor=pointer]:
+              - img [ref=e970]
+            - tab "字体" [ref=e977] [cursor=pointer]:
+              - img [ref=e978]
+            - tab "标头" [ref=e981] [cursor=pointer]:
+              - img [ref=e982]
+          - generic [ref=e987]:
+            - button "小 小红书 1080 x 1440 3:4" [ref=e988] [cursor=pointer]:
+              - generic [ref=e989]:
+                - generic [ref=e990]: 小
+                - generic [ref=e991]:
+                  - strong [ref=e992]: 小红书
+                  - generic [ref=e993]: 1080 x 1440
+              - generic [ref=e994]: 3:4
+            - button "抖 抖音 1080 x 1920 9:16" [ref=e995] [cursor=pointer]:
+              - generic [ref=e996]:
+                - generic [ref=e997]: 抖
+                - generic [ref=e998]:
+                  - strong [ref=e999]: 抖音
+                  - generic [ref=e1000]: 1080 x 1920
+              - generic [ref=e1001]: 9:16
+            - button "微 微博 1080 x 1260 6:7" [ref=e1002] [cursor=pointer]:
+              - generic [ref=e1003]:
+                - generic [ref=e1004]: 微
+                - generic [ref=e1005]:
+                  - strong [ref=e1006]: 微博
+                  - generic [ref=e1007]: 1080 x 1260
+              - generic [ref=e1008]: 6:7
+            - button "通 通用方形 1080 x 1080 1:1" [ref=e1009] [cursor=pointer]:
+              - generic [ref=e1010]:
+                - generic [ref=e1011]: 通
+                - generic [ref=e1012]:
+                  - strong [ref=e1013]: 通用方形
+                  - generic [ref=e1014]: 1080 x 1080
+              - generic [ref=e1015]: 1:1
+            - button "# 自定义尺寸 1200 x 1600 自定义" [ref=e1023] [cursor=pointer]:
+              - generic [ref=e1024]:
+                - generic [ref=e1025]: "#"
+                - generic [ref=e1026]:
+                  - strong [ref=e1027]: 自定义尺寸
+                  - generic [ref=e1028]: 1200 x 1600
+              - generic [ref=e1029]: 自定义
+        - generic [ref=e1030]:
+          - generic [ref=e1031] [cursor=pointer]:
+            - generic [ref=e1032]:
+              - img [ref=e1034]
+              - heading "导出设置" [level=2] [ref=e1037]
+            - button "折叠导出设置" [expanded] [ref=e1039]:
+              - img [ref=e1040]
+          - generic [ref=e1044]:
+            - generic [ref=e1045]:
+              - generic [ref=e1046]: 格式
+              - generic [ref=e1047]:
+                - button "PNG" [ref=e1048] [cursor=pointer]
+                - button "JPG" [ref=e1049] [cursor=pointer]
+                - button "PDF" [ref=e1050] [cursor=pointer]
+                - button "长图 (PNG)" [ref=e1051] [cursor=pointer]
+            - generic [ref=e1052]:
+              - generic [ref=e1053]: 导出路径
+              - generic [ref=e1054] [cursor=pointer]:
+                - textbox "首次导出时选择保存目录" [ref=e1055]
+                - button "选择保存目录" [ref=e1056]:
+                  - img [ref=e1057]
+            - button "导出全套 PNG（共 13 页）" [ref=e1610] [cursor=pointer]:
+              - img [ref=e1061]
+              - generic [ref=e1064]: 导出全套 PNG（共 13 页）
+            - button "存入素材库" [ref=e1065] [cursor=pointer]:
+              - img [ref=e1337]
+              - generic [ref=e1070]: 存入素材库
+            - button "拼图导出…" [ref=e1071] [cursor=pointer]:
+              - img [ref=e1072]
+              - generic [ref=e1077]: 拼图导出…
+            - generic [ref=e1341]:
+              - generic [ref=e1342]:
+                - img [ref=e1343]
+                - generic [ref=e1346]: 已存入素材库：新增 1 张，重复 0 张
+              - button "打开目录" [ref=e1347] [cursor=pointer]:
+                - img [ref=e1348]
+                - text: 打开目录
+  - contentinfo [ref=e1078]:
+    - generic [ref=e1079]:
+      - img [ref=e1081]
+      - generic [ref=e1084]: "自动保存: 已开启"
+    - generic [ref=e1085]:
+      - generic [ref=e1086]: "当前尺寸: 1080 x 1440"
+      - generic [ref=e1350]: "预计导出: 13 张图片"
+      - generic [ref=e1352]: 素材 2
+      - button "导出说明：系统根据当前选择的平台画布比例与分页策略自动生成对应数量的卡片，支持按设定的分辨率导出 PNG/JPG 多图、多页 PDF 或拼接单张长图。" [ref=e1092] [cursor=pointer]:
+        - img [ref=e1093]
+    - link "由 灵象工具箱 赞助支持" [ref=e1097] [cursor=pointer]:
+      - /url: https://lingxiangtools.top/?utm_source=markcard_studio&utm_medium=statusbar_sponsor&utm_campaign=sponsor_link&ref=markcard_studio
+      - img [ref=e1098]
+      - generic [ref=e1101]: 由 灵象工具箱 赞助支持
+      - img [ref=e1102]

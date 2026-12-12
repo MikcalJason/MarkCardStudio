@@ -84,7 +84,10 @@ let libraryCache = null;
 // custom records are dropped individually so one corrupt entry cannot take the
 // whole shelf with it. `removed` only applies to shipped scenes — a custom
 // scene is deleted outright, while a built-in can be removed from the shelf
-// and restored later because its photo ships with the app.
+// and restored later because its photo ships with the app. `purged` is the
+// second, irreversible state for a shipped scene: its id is kept out of both
+// the shelf and the restore list, and its calibrations are dropped by the
+// caller, because clearing `removed` alone would bring the scene back.
 export function readSceneLibrary() {
   if (libraryCache) return libraryCache;
   let stored = null;
@@ -95,6 +98,7 @@ export function readSceneLibrary() {
   }
   const custom = [];
   const removed = [];
+  const purged = [];
   if (stored && typeof stored === "object" && !Array.isArray(stored)) {
     const rawCustom = Array.isArray(stored.custom) ? stored.custom : [];
     for (const entry of rawCustom) {
@@ -112,8 +116,12 @@ export function readSceneLibrary() {
     for (const id of rawRemoved) {
       if (builtinIds.has(id) && !removed.includes(id)) removed.push(id);
     }
+    const rawPurged = Array.isArray(stored.purged) ? stored.purged : [];
+    for (const id of rawPurged) {
+      if (builtinIds.has(id) && !purged.includes(id)) purged.push(id);
+    }
   }
-  libraryCache = { custom, removed };
+  libraryCache = { custom, removed, purged };
   return libraryCache;
 }
 
@@ -121,11 +129,14 @@ export function writeSceneLibrary(value) {
   const custom = (value?.custom || []).map(normalizeCustomScene).filter(Boolean);
   const builtinIds = new Set(SCENE_MOCKUP_TEMPLATES.map((scene) => scene.id));
   const removed = (value?.removed || []).filter((id) => builtinIds.has(id));
-  libraryCache = { custom, removed };
+  const purged = (value?.purged || []).filter(
+    (id) => builtinIds.has(id) && !removed.includes(id),
+  );
+  libraryCache = { custom, removed, purged };
   try {
     localStorage.setItem(
       LIBRARY_KEY,
-      JSON.stringify({ version: 2, custom, removed }),
+      JSON.stringify({ version: 3, custom, removed, purged }),
     );
   } catch {
     // The in-memory library still works for this session when storage is full;

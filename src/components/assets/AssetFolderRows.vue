@@ -29,6 +29,7 @@ const INDENT = 14;
     <li
       v-for="row in rows"
       :key="row.key"
+      :data-folder-key="row.key"
       class="relative flex items-center gap-0.5"
       :style="{ paddingLeft: `${row.depth * INDENT}px` }"
     >

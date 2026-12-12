@@ -94,6 +94,12 @@ async function fill() {
       args: [payload],
     });
     renderSteps(injection?.result);
+    // Mark the tab as filled and let its content script watch for the publish,
+    // which is what returns the studio to a clean 图集 page afterwards.
+    if (injection?.result) {
+      chrome.runtime.sendMessage({ type: "filled-set" }).catch(() => {});
+      chrome.tabs.sendMessage(state.tabId, { type: "watch" }).catch(() => {});
+    }
   } catch (error) {
     setNotice(String(error?.message || error), "bad");
   } finally {
@@ -101,8 +107,17 @@ async function fill() {
   }
 }
 
+const STEP_LABELS = {
+  tab: "入口",
+  title: "标题",
+  body: "正文",
+  "topics-typing": "话题输入",
+  topics: "话题",
+  images: "图片",
+};
+const stepLabel = (step) => STEP_LABELS[step.key] || step.key;
+
 function renderSteps(result) {
-  const labels = { tab: "入口", title: "标题", body: "正文", images: "图片" };
   const list = el("steps");
   list.textContent = "";
   if (!result) {
@@ -112,10 +127,20 @@ function renderSteps(result) {
   for (const step of result.steps) {
     const item = document.createElement("li");
     item.className = step.ok ? "ok" : "fail";
-    item.textContent = `${labels[step.key] || step.key}：${step.detail}`;
+    item.textContent = `${stepLabel(step)}：${step.detail}`;
     list.appendChild(item);
   }
-  if (result.ok) setNotice("填充完成，请自行核对后再点发布。", "warn");
+  if (result.ok) {
+    setNotice("填充完成，请自行核对后再点发布。", "warn");
+    return;
+  }
+  const failed = result.steps.filter((step) => !step.ok).map(stepLabel);
+  setNotice(
+    failed.length
+      ? `这几项没成功：${failed.join("、")}（标 ✕ 的行写了原因）。可重试或手动补。`
+      : "填充没有完全成功，原因见下面。",
+    "bad",
+  );
 }
 
 el("btnPick").addEventListener("click", pick);

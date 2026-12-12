@@ -23,6 +23,11 @@ const props = defineProps({
     type: Number,
     default: 1600,
   },
+  // 原图尺寸 only makes sense for a gallery page, which has a source photo.
+  creationMode: {
+    type: String,
+    default: "write",
+  },
 });
 
 const emit = defineEmits([
@@ -30,7 +35,7 @@ const emit = defineEmits([
   "set-custom-width",
   "set-custom-height",
 ]);
-const { t } = useI18n();
+const { t, te } = useI18n();
 
 const localWidth = ref(props.customWidth);
 const localHeight = ref(props.customHeight);
@@ -53,9 +58,23 @@ function platformLabel(platform) {
   return t(`publish.platforms.${platform.name}.name`);
 }
 
+function platformSizeLabel(platform) {
+  if (platform.custom) return `${props.customWidth} x ${props.customHeight}`;
+  const key = `publish.platforms.${platform.name}.size`;
+  return te(key) ? t(key) : platform.size;
+}
+
+const visiblePlatforms = computed(() =>
+  props.creationMode === "gallery"
+    ? props.platforms
+    : props.platforms.filter((platform) => !platform.original),
+);
+
 const isCustomSelected = computed(
   () => props.selectedPlatform?.custom || props.selectedPlatformName === "自定义尺寸"
 );
+
+const isOriginalSelected = computed(() => Boolean(props.selectedPlatform?.original));
 
 function handleWidthInput(event) {
   localWidth.value = event.target.value;
@@ -99,7 +118,7 @@ function commitHeight() {
     <!-- Platform Presets List (Full-width 1-column layout to prevent text clipping) -->
     <div class="flex flex-col gap-2.5">
       <button
-        v-for="platform in platforms"
+        v-for="platform in visiblePlatforms"
         :key="platform.name"
         type="button"
         class="group relative flex items-center justify-between rounded-xl border p-3 text-left transition-all duration-150"
@@ -122,7 +141,7 @@ function commitHeight() {
               {{ platformLabel(platform) }}
             </strong>
             <span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
-              {{ platform.custom ? `${customWidth} x ${customHeight}` : platform.size }}
+              {{ platformSizeLabel(platform) }}
             </span>
           </div>
         </div>
@@ -139,6 +158,13 @@ function commitHeight() {
         </span>
       </button>
     </div>
+
+    <p
+      v-if="isOriginalSelected"
+      class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-5 text-slate-500 dark:bg-slate-800/60 dark:text-slate-400"
+    >
+      {{ t("publish.originalSizeHint") }}
+    </p>
 
     <!-- Simple Custom Dimensions Input Panel (Only when Custom is selected) -->
     <section

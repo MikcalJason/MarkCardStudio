@@ -24,10 +24,6 @@ const props = defineProps({
     type: Boolean,
     required: true,
   },
-  canvasRatio: {
-    type: String,
-    required: true,
-  },
   selectedPlatform: {
     type: Object,
     default: () => ({ name: "小红书", width: 1080, height: 1440, ratio: "3:4" }),
@@ -88,8 +84,6 @@ const props = defineProps({
 
 const emit = defineEmits([
   "add-page",
-  "delete-page",
-  "move-page",
   "next-page",
   "previous-page",
   "select-page",
@@ -152,7 +146,6 @@ onBeforeUnmount(() => {
       ref="previewCanvasRef"
       :active-page="activePage"
       :active-page-index="activePageIndex"
-      :canvas-ratio="canvasRatio"
       :selected-platform="selectedPlatform"
       :pages="pages"
       :selected-theme-class="selectedThemeClass"

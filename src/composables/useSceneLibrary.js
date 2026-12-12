@@ -21,6 +21,10 @@ import { defaultSceneQuad, prepareScenePhoto } from "../utils/scenePhoto.js";
 const library = shallowRef(readSceneLibrary());
 const customScenes = shallowRef([]);
 const removedIds = ref(new Set(library.value.removed));
+// Shipped scenes the user permanently removed: they never reach the shelf and
+// never appear in the restore list, which is why this is a separate set from
+// `removedIds` instead of a marker on the same entry.
+const purgedIds = ref(new Set(library.value.purged || []));
 const runtimeImages = new Map();
 let hydratePromise = null;
 
@@ -34,6 +38,7 @@ function rebuildCustomScenes() {
 function applyLibrary(next) {
   library.value = next;
   removedIds.value = new Set(next.removed);
+  purgedIds.value = new Set(next.purged || []);
   rebuildCustomScenes();
 }
 
@@ -44,7 +49,9 @@ rebuildCustomScenes();
 // shelf, and a missing photo is drawn as a placeholder instead of quietly
 // removing the entry the user added. Compositing guards on `scene.image`.
 const sceneCatalog = computed(() => [
-  ...SCENE_MOCKUP_TEMPLATES.filter((scene) => !removedIds.value.has(scene.id)),
+  ...SCENE_MOCKUP_TEMPLATES.filter(
+    (scene) => !removedIds.value.has(scene.id) && !purgedIds.value.has(scene.id),
+  ),
   ...customScenes.value,
 ]);
 
@@ -76,10 +83,15 @@ export function sceneIsRemoved(sceneId) {
   return removedIds.value.has(sceneId);
 }
 
+export function sceneIsPurged(sceneId) {
+  return purgedIds.value.has(sceneId);
+}
+
 function persistLibrary() {
   const saved = writeSceneLibrary({
     custom: library.value.custom,
     removed: [...removedIds.value],
+    purged: [...purgedIds.value],
   });
   applyLibrary(saved);
 }
@@ -155,6 +167,7 @@ export async function createCustomScene({ dataUrl, label, category = "lifestyle"
       writeSceneLibrary({
         custom: [...library.value.custom, record],
         removed: [...removedIds.value],
+        purged: [...purgedIds.value],
       }),
     );
     return findSceneTemplate(id);
@@ -175,6 +188,7 @@ export async function deleteCustomScene(sceneId) {
     writeSceneLibrary({
       custom: library.value.custom.filter((scene) => scene.id !== sceneId),
       removed: [...removedIds.value],
+      purged: [...purgedIds.value],
     }),
   );
   try {
@@ -191,6 +205,7 @@ export async function deleteCustomScene(sceneId) {
 // a later restore brings the corners back with the scene.
 export function removeBuiltInScene(sceneId) {
   if (!findSceneMetadata(sceneId) || removedIds.value.has(sceneId)) return false;
+  if (purgedIds.value.has(sceneId)) return false;
   if (!SCENE_MOCKUP_TEMPLATES.some((scene) => scene.id === sceneId)) return false;
   removedIds.value = new Set(removedIds.value).add(sceneId);
   persistLibrary();
@@ -206,6 +221,21 @@ export function restoreBuiltInScene(sceneId) {
   return true;
 }
 
+// Irreversible removal of a shipped scene. The id leaves `removedIds` (staying
+// there would only keep it restorable) and joins `purgedIds`, which both the
+// shelf and the restore list skip. The caller drops the scene's calibrations,
+// since the corners can no longer be shown or reused.
+export function purgeBuiltInScene(sceneId) {
+  if (!SCENE_MOCKUP_TEMPLATES.some((scene) => scene.id === sceneId)) return false;
+  if (purgedIds.value.has(sceneId)) return false;
+  const removed = new Set(removedIds.value);
+  removed.delete(sceneId);
+  removedIds.value = removed;
+  purgedIds.value = new Set(purgedIds.value).add(sceneId);
+  persistLibrary();
+  return true;
+}
+
 export function useSceneLibrary() {
   return {
     sceneCatalog,
@@ -214,11 +244,13 @@ export function useSceneLibrary() {
     normalizeSceneId,
     sceneLabel,
     sceneIsRemoved,
+    sceneIsPurged,
     hydrateSceneLibrary,
     createCustomScene,
     deleteCustomScene,
     removeBuiltInScene,
     restoreBuiltInScene,
+    purgeBuiltInScene,
   };
 }
 

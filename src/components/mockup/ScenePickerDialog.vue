@@ -121,6 +121,15 @@ watch(
           <div class="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-blue-700"
+              :title="t('sceneMockup.addSceneHint')"
+              @click="emit('manage', { add: true })"
+            >
+              <AppIcon name="image-plus" :size="13" />
+              {{ t("sceneMockup.uploadScene") }}
+            </button>
+            <button
+              type="button"
               class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700/70"
               @click="emit('manage')"
             >

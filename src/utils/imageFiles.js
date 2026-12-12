@@ -20,12 +20,6 @@ export function mediaTypeFromFileName(fileName = "") {
   return IMAGE_MEDIA_TYPES[extension] || "";
 }
 
-export function isSupportedImageFile(file) {
-  if (!file) return false;
-  if (file.type?.startsWith("image/")) return true;
-  return Boolean(mediaTypeFromFileName(file.name));
-}
-
 export function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -108,9 +102,4 @@ export function formatDimensions(asset) {
 export function fileNameWithoutExtension(fileName = "") {
   const index = fileName.lastIndexOf(".");
   return index > 0 ? fileName.slice(0, index) : fileName;
-}
-
-export function extensionForMediaType(mediaType = "") {
-  const entry = Object.entries(IMAGE_MEDIA_TYPES).find(([, type]) => type === mediaType.split(";")[0]);
-  return entry?.[0] || "png";
 }

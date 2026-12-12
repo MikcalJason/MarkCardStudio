@@ -182,6 +182,7 @@ function selectSegment(id) {
         v-bind="settingsAttrs"
         :pages-length="props.pagesLength"
         :active-page-index="props.activePageIndex"
+        :creation-mode="props.creationMode"
         embedded
       />
     </div>

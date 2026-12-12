@@ -249,6 +249,9 @@ const platforms = [
   { name: "抖音", size: "1080 x 1920", width: 1080, height: 1920, ratio: "9:16", color: "#111827", description: "抖音全屏图文 / 挂卡短视频，9:16 比例" },
   { name: "微博", size: "1080 x 1260", width: 1080, height: 1260, ratio: "6:7", color: "#ff8a00", description: "微博九宫格配图与图文长卡片" },
   { name: "通用方形", size: "1080 x 1080", width: 1080, height: 1080, ratio: "1:1", color: "#6366f1", description: "通用社交媒体 1:1 正方形配图" },
+  // Gallery only: every page takes its own photo's pixel size instead of this
+  // canvas, which stays as the fallback for pages without a source size.
+  { name: "原图尺寸", size: "跟随原图", width: 1080, height: 1440, ratio: "原图", color: "#0f766e", original: true, description: "图集页按原图像素尺寸导出，画面与原始图片一致" },
   { name: "自定义尺寸", size: "自定义", width: 1200, height: 1600, ratio: "自定义", color: "#8b5cf6", custom: true, description: "自定义卡片宽度、高度与画幅比例" },
 ];
 const imageCache = new Map();
@@ -256,8 +259,6 @@ const SETTINGS_KEY = "markcard_studio_settings_v1";
 const EXPORT_FORMATS = ["PNG", "JPG", "PDF", "长图(PNG)"];
 const PAGINATION_MODES = ["h2", "h3", "delimiter", "length", "smart"];
 const BACKGROUND_TYPES = ["solid", "gradient", "pattern", "image", "wallpaper"];
-const MIN_CUSTOM_ASPECT_RATIO = 0.4;
-const MAX_CUSTOM_ASPECT_RATIO = 2.5;
 
 export function useStudioDocument() {
   const initialMarkdown = i18n.global.locale.value === "zh-CN" ? defaultMarkdown : defaultMarkdownEnglish;
@@ -714,7 +715,6 @@ export function useStudioDocument() {
     }
     return found;
   });
-  const canvasRatio = computed(() => `${selectedPlatform.value.width} / ${selectedPlatform.value.height}`);
   const canvasSizeLabel = computed(
     () => `${selectedPlatform.value.width} x ${selectedPlatform.value.height}`,
   );
@@ -1106,23 +1106,6 @@ ${t("document.inputHere")}`;
     activePageIndex.value = Math.max(0, pages.value.length - 1);
   }
 
-  function deletePage(index) {
-    if (pages.value.length <= 1) return;
-    const parsed = parseMarkdownSections(markdownSource.value);
-    if (index < 0 || index >= parsed.length) return;
-
-    parsed.splice(index, 1);
-
-    const title = parsed[0]?.cover ? `# ${parsed[0].title}\n\n${parsed[0].bodyMarkdown}` : `# ${t("document.title")}`;
-    const rest = parsed.slice(1).map((sec) => sec.title ? `## ${sec.title}\n${sec.bodyMarkdown}` : `---\n${sec.bodyMarkdown}`).join("\n\n");
-
-    const newContent = `${title}\n\n${rest}`.trim();
-    recordDiscreteChange(newContent);
-    if (activePageIndex.value >= pages.value.length - 1) {
-      activePageIndex.value = Math.max(0, pages.value.length - 2);
-    }
-  }
-
   function movePage({ fromIndex, toIndex }) {
     if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
     const parsed = parseMarkdownSections(markdownSource.value);
@@ -1267,7 +1250,6 @@ ${t("document.inputHere")}`;
     wordCount,
     platforms,
     selectedPlatform,
-    canvasRatio,
     canvasSizeLabel,
     selectedThemeClass,
     canGoPrevious,
@@ -1284,7 +1266,6 @@ ${t("document.inputHere")}`;
     createNewDocument,
     setDocumentTitle,
     addPageTemplate,
-    deletePage,
     movePage,
     selectPage,
     nextPage,
@@ -1441,6 +1422,9 @@ function buildGalleryPages(work, options = {}) {
         // The exporter sizes a scene page from this image's own corners, so the
         // page has to say which image it came from.
         imageId: image.id,
+        // 原图尺寸 reads the photo's own pixel size off the page.
+        sourceWidth: Number(image.width) || 0,
+        sourceHeight: Number(image.height) || 0,
         overlay: resolveOverlay(image.overlay),
         tint: image.tint || null,
         ...layout,
